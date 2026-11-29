@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!-- Runs before every other changeset, so it sees the database as this update found it.
+         A new install (no live_job table yet) records it as EXECUTED. A database made by an
+         older version, which already has its tables, records it as MARK_RAN.
+         drop-trading-tables-on-new-install, at the end, reads which one it was. -->
+    <changeSet id="new-install-marker" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="live_job"/></not>
+        </preConditions>
+        <comment>Marks a new install. Changes nothing.</comment>
+        <empty/>
+    </changeSet>
+
+    <changeSet id="1" author="yourname">
+        <sqlFile
+            path="create-initial-tables.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+
+    <changeSet id="backtest-results" author="copilot">
+        <sqlFile
+            path="backtest-results.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+
+    <changeSet id="seed-required-stock-groups" author="copilot">
+        <sqlFile
+            path="seed-required-stock-groups.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+
+    <changeSet id="create-positions-table" author="copilot">
+        <sqlFile
+            path="positions.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+
+    <changeSet id="alter-positions-symbol-length" author="copilot">
+        <sqlFile
+            path="alter-positions-symbol-length.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="widen-transaction-percent" author="claude">
+        <sqlFile
+            path="widen-transaction-percent.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="live-job-notify-on-entry" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="live_job" columnName="notify_on_entry"/></not>
+        </preConditions>
+        <sqlFile
+            path="live-job-notify-on-entry.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="alert-outbox" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="alert_outbox"/></not>
+        </preConditions>
+        <sqlFile
+            path="alert-outbox.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="paper-position" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="paper_position"/></not>
+        </preConditions>
+        <sqlFile
+            path="paper-position.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="alert-outbox-signal-index" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><indexExists tableName="alert_outbox" indexName="user_channel_sent"/></not>
+        </preConditions>
+        <sqlFile
+            path="alert-outbox-signal-index.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="strategy-screeners-version" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="strategy" columnName="screeners_version"/></not>
+        </preConditions>
+        <sqlFile
+            path="strategy-screeners-version.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <!-- positions and transaction_real belonged to real-money trading, which left this app.
+         Changesets 1 and create-positions-table still create them (applied changesets can't
+         change), so a new install drops them here. A database made by an older version keeps
+         them: new-install-marker was MARK_RAN there. The tables must also be empty, so a
+         misread marker can never lose rows. -->
+    <changeSet id="drop-trading-tables-on-new-install" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM ${database.databaseChangeLogTableName}
+                WHERE ID = 'new-install-marker' AND AUTHOR = 'claude' AND EXECTYPE = 'EXECUTED'
+            </sqlCheck>
+            <tableExists tableName="positions"/>
+            <tableExists tableName="transaction_real"/>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM positions</sqlCheck>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM transaction_real</sqlCheck>
+        </preConditions>
+        <dropTable tableName="transaction_real"/>
+        <dropTable tableName="positions"/>
+    </changeSet>
+</databaseChangeLog>

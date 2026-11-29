@@ -1,0 +1,31 @@
+.editing-group {
+  .filter {
+    margin-bottom: 10px;
+  }
+  &.none-selected {
+    .filter-parent > .filter-parentheses:hover {
+      ~ .filter {
+        background-color: lightblue;
+      }
+    }
+    .filter:hover {
+      background-color: lightblue;
+    }
+  }
+  .filter-parent.edit-group .filter {
+  }
+  // .p-dialog-content {
+  .selected {
+    background-color: blue;
+  }
+  // .parent-filter > .selected {
+  //     & ~ .filter {
+
+  //     }
+  // }
+  // }
+}
+
+.p-datatable .p-datatable-tbody > tr:hover {
+  background: #f8f9fa;
+}

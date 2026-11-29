@@ -1,0 +1,16 @@
+{
+    "apps": [
+        {
+            "name": "stock-app",
+            "exec_mode": "fork",
+            "instances": 1,
+            "script": "./build/startup/start.js",
+            "interpreter": "node",
+            "env": {
+                "ENV": "prod",
+                "NODE_ENV": "production",
+                "PORT": 3001
+            }
+        }
+    ]
+}
