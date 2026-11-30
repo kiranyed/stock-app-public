@@ -1,6 +1,7 @@
 .vscode
 node_modules
 .env
+.env.docker
 build
 db/*.jar
 util/csv-results/*

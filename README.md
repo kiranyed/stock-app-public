@@ -1,6 +1,8 @@
 # stock-app
 Stock trading application
 
+For a containerized self-hosted install, see [DOCKER.md](DOCKER.md).
+
 
 node 20.19 or later (the tests use Vitest 4, whose Vite 8 needs `^20.19.0 || >=22.12.0`)
 npm 10

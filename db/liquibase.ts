@@ -2,11 +2,13 @@ import { LiquibaseConfig, Liquibase } from "node-liquibase";
 
 import dotenv from "dotenv";
 dotenv.config();
-const { DB_USER, DB_PASSWORD } = process.env;
+const { DB_HOST, DB_SCHEMA_NAME, DB_USER, DB_PASSWORD } = process.env;
+const jdbcHost = DB_HOST || "localhost";
+const schema = DB_SCHEMA_NAME || "new_schema";
 
 const myConfig: LiquibaseConfig = {
   changeLogFile: "db/changelog.xml",
-  url: "jdbc:mysql://localhost:3306/new_schema?serverTimezone=UTC",
+  url: `jdbc:mysql://${jdbcHost}:3306/${schema}?serverTimezone=UTC`,
   username: DB_USER ?? "",
   password: DB_PASSWORD ?? "",
   classpath: "db/mysql-connector-j-8.0.33.jar",

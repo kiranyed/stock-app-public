@@ -1,0 +1,15 @@
+.git
+.github
+.vscode
+.claude
+node_modules
+**/node_modules
+build
+outputFolder
+.env
+.env.*
+!.env.docker.example
+src/public/react/stock-app-frontend/dist
+util/csv-results
+util/candle-data
+db/*.jar

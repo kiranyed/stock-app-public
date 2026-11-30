@@ -1,0 +1,53 @@
+services:
+  db:
+    image: mysql:8.0.36
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_SCHEMA_NAME:-new_schema}
+      MYSQL_USER: ${DB_USER:?Set DB_USER in .env.docker}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.docker}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.docker}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      DB_HOST: db
+      DB_SCHEMA_NAME: ${DB_SCHEMA_NAME:-new_schema}
+      LISTEN_HOST: 0.0.0.0
+      PORT: 3001
+      SIGN_UP: first-user
+      SCHWAB_TOKEN_ROUTE: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:3001:3001"
+
+  migrate:
+    build: .
+    env_file:
+      - .env.docker
+    environment:
+      DB_HOST: db
+      DB_SCHEMA_NAME: ${DB_SCHEMA_NAME:-new_schema}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["node", "build/db/liquibase.js", "update"]
+    restart: "no"
+
+volumes:
+  mysql_data:
