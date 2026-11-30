@@ -10,7 +10,7 @@ vi.mock("dotenv");
 // Automocking app-server loads the real app (every router and service) to read its shape,
 // which took over 5 s under Jest too when the whole suite runs at once.
 describe("start.ts", { timeout: 20_000 }, () => {
-  const ENV = ["PORT", "LISTEN_HOST", "DEPLOYMENT"];
+  const ENV = ["PORT", "LISTEN_HOST", "DEPLOYMENT", "SCHWAB_TOKEN_PORT"];
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => {
     vi.clearAllMocks();
@@ -60,7 +60,7 @@ describe("start.ts", { timeout: 20_000 }, () => {
     expect((await import("../../notify/alert-outbox")).AlertOutbox.start).toHaveBeenCalled();
     expect(MockAppServer).toHaveBeenCalled();
     // self-hosted: port 3001 on loopback only, both families
-    expect(mockStart).toHaveBeenCalledWith(3001, LOOPBACK);
+    expect(mockStart).toHaveBeenCalledWith(3001, LOOPBACK, 3002);
   });
 
   it("listens where PORT and LISTEN_HOST say, and on every interface by default when hosted", async () => {
@@ -78,14 +78,14 @@ describe("start.ts", { timeout: 20_000 }, () => {
     process.env.PORT = "8080";
     await import("../../startup/start");
     await vi.waitFor(() => expect(mockStart).toHaveBeenCalled());
-    expect(mockStart).toHaveBeenCalledWith(8080, [{ host: "0.0.0.0", optional: false }]);
+    expect(mockStart).toHaveBeenCalledWith(8080, [{ host: "0.0.0.0", optional: false }], 3002);
 
     vi.resetModules();
     mockStart.mockClear();
     process.env.LISTEN_HOST = "127.0.0.1";
     await import("../../startup/start");
     await vi.waitFor(() => expect(mockStart).toHaveBeenCalled());
-    expect(mockStart).toHaveBeenCalledWith(8080, [{ host: "127.0.0.1", optional: false }]);
+    expect(mockStart).toHaveBeenCalledWith(8080, [{ host: "127.0.0.1", optional: false }], 3002);
   });
 
   it("stops before connecting to the database when LISTEN_HOST is invalid", async () => {

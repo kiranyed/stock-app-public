@@ -33,10 +33,12 @@ describe("LiveMasterJob", () => {
     expect(master.jobs).toEqual([b, a]);
     master.end(2);
     expect(master.jobs).toEqual([a]);
+    expect(master.periods()).toEqual([PeriodType.MINUTE]);
     master.endAll();
     expect(TradeLogger.renameStrategyLog).toHaveBeenCalledWith("Run1");
     expect(master.jobs).toEqual([]);
     expect(master.pausedJobs).toEqual([]);
+    expect(master.periods()).toEqual([]);
   });
 
   it("counts as initialized while it holds only paused jobs", () => {
@@ -46,6 +48,7 @@ describe("LiveMasterJob", () => {
     expect(master.isInitialized()).toBe(true);
     master.end(1);
     expect(master.isInitialized()).toBe(false);
+    expect(master.periods()).toEqual([]);
   });
 
   it("addJobs can add jobs paused, and they run once resumed", () => {

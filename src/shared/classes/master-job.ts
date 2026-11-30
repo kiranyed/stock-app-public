@@ -73,6 +73,20 @@ export default abstract class MasterJob implements IJob {
     return new Set(this.engine.all().filter((i) => !before.has(i)));
   }
 
+  /** Remove ended jobs' indicator requirements while preserving state for surviving jobs. */
+  protected unregister(ended: IStockScreenerJob[]) {
+    const endedSet = new Set(ended);
+    const survivors = [...this.jobs, ...this.pausedJobs]
+      .filter((job) => !endedSet.has(job))
+      .map((job) => ({ job, symbols: [...(this.jobState.get(job)?.symbols ?? [])] }));
+    for (const job of endedSet) this.jobState.delete(job);
+
+    const previous = this.engine;
+    this.engine = new IndicatorEngine();
+    for (const { job, symbols } of survivors) this.register([job], symbols);
+    this.engine.copyStateFrom(previous);
+  }
+
   /** Periods the engine needs bars for, ascending. */
   periods(): PeriodType[] {
     return this.engine.periods();

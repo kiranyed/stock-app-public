@@ -53,7 +53,7 @@ const VAR_NAMES = [
   VAR_NAME.PRICE_PERCENT_CHANGE_PERCENTILE,
 ];
 
-export const OPERATORS = [">", ">=", "<", "<=", "="];
+export const OPERATORS = [">", ">=", "<", "<=", "=", "=="];
 
 const ALL_VAR_NAMES = Object.values(VAR_NAMES);
 export const ALL_OPERATORS = Object.values(OPERATORS);

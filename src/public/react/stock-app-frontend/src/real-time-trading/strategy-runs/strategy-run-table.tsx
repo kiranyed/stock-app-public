@@ -5,29 +5,27 @@ import React, { useState } from "react";
 import { ITransaction } from "../../shared/types";
 import { StockAppAPI } from "../../shared/utilities/stock-app-api";
 
-interface ISimulationTableProps {
-  removeSimulation: (id: number) => void;
+interface IStrategyRunTableProps {
+  removeRun: (id: number) => void;
   transactions: ITransaction[];
   strategyName: string;
   groupName: string;
   id: number;
 }
 
-export function SimulationTable(props: ISimulationTableProps) {
+export function StrategyRunTable(props: IStrategyRunTableProps) {
   const [paused, setPaused] = useState(false);
 
   const resume = () => {
-    StockAppAPI.resumeSimulation(props.id).then(() => setPaused(false));
+    StockAppAPI.resumeStrategyRun(props.id).then(() => setPaused(false));
   };
 
   const pause = () => {
-    StockAppAPI.pauseSimulation(props.id).then(() => setPaused(true));
+    StockAppAPI.pauseStrategyRun(props.id).then(() => setPaused(true));
   };
 
   const endRun = () => {
-    StockAppAPI.endSimulation(props.id).then(() =>
-      props.removeSimulation(props.id),
-    );
+    StockAppAPI.endStrategyRun(props.id).then(() => props.removeRun(props.id));
   };
 
   return (
@@ -56,7 +54,7 @@ export function SimulationTable(props: ISimulationTableProps) {
       <DataTable
         value={props.transactions}
         responsiveLayout="scroll"
-        emptyMessage="No transactions made yet."
+        emptyMessage="No closed trades yet."
       >
         <Column field="symbol" header="Symbol"></Column>
         <Column field="datetime" header="Datetime"></Column>

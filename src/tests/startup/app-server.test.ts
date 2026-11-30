@@ -68,16 +68,29 @@ describe("AppServer", () => {
 
   it("listens on each address it's given, on that port, and says where", async () => {
     const server = {} as Server;
-    vi.mocked(listenAll).mockResolvedValue([server, server]);
-    vi.mocked(addressUrl).mockReturnValueOnce("http://127.0.0.1:3000").mockReturnValueOnce("http://[::1]:3000");
+    vi.mocked(listenAll)
+      .mockResolvedValueOnce([server, server])
+      .mockResolvedValueOnce([server, server]);
+    vi.mocked(addressUrl)
+      .mockReturnValueOnce("http://127.0.0.1:3000")
+      .mockReturnValueOnce("http://[::1]:3000")
+      .mockReturnValueOnce("http://127.0.0.1:3002")
+      .mockReturnValueOnce("http://[::1]:3002");
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const addresses = [
       { host: "127.0.0.1", optional: true },
       { host: "::1", optional: true },
     ];
-    await expect(appServer.start(3000, addresses)).resolves.toEqual([server, server]);
+    await expect(appServer.start(3000, addresses)).resolves.toEqual([server, server, server, server]);
     expect(listenAll).toHaveBeenCalledWith(appServer.getExpressInstance(), 3000, addresses);
-    expect(log).toHaveBeenCalledWith("Server started on http://127.0.0.1:3000, http://[::1]:3000");
+    expect(listenAll).toHaveBeenCalledWith(
+      appServer.getLocalTokenExpressInstance(),
+      3002,
+      [{ host: "127.0.0.1", optional: true }, { host: "::1", optional: true }],
+    );
+    expect(log).toHaveBeenCalledWith(
+      "Server started on http://127.0.0.1:3000, http://[::1]:3000, http://127.0.0.1:3002, http://[::1]:3002",
+    );
     log.mockRestore();
   });
 

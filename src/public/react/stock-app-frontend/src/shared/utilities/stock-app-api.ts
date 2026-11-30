@@ -102,39 +102,45 @@ export class StockAppAPI {
     );
   }
 
-  public static getSimulationsTransactions(
-    simulations: number[],
+  public static getClosedTrades(
+    runIds: number[],
     pingTime: number,
   ) {
     let str = "runId=";
-    for (let i = 0; i < simulations.length; i++) {
-      if (i < simulations.length - 1) {
-        str += simulations[i] + "&runId=";
+    for (let i = 0; i < runIds.length; i++) {
+      if (i < runIds.length - 1) {
+        str += runIds[i] + "&runId=";
       } else {
-        str += simulations[i];
+        str += runIds[i];
       }
     }
     return this.request(
-      `api/transaction/simulation?${str}&pingTime=${pingTime}`,
+      `api/transaction/closed-trades?${str}&pingTime=${pingTime}`,
       "get",
     );
   }
 
-  public static getSimulationTransactions(runId: number, pingTime: number) {
+  /** @deprecated Use getClosedTrades; retained for older frontend callers. */
+  public static getSimulationsTransactions(runIds: number[], pingTime: number) {
+    const str = runIds.map((id) => `runId=${id}`).join("&");
+    return this.request(`api/transaction/simulation?${str}&pingTime=${pingTime}`, "get");
+  }
+
+  public static getClosedTradesForRun(runId: number, pingTime: number) {
     return this.request(
-      `api/transaction/simulation?runId=${runId}&pingTime=${pingTime}`,
+      `api/transaction/closed-trades?runId=${runId}&pingTime=${pingTime}`,
       "get",
     );
   }
 
-  public static runSimulation(simId: number, groupId: number) {
+  public static startStrategyRun(strategyId: number, groupId: number) {
     return this.request(
-      `api/run/simulation?strategyId=${simId}&groupId=${groupId}&test=true`,
+      `api/run/strategy-runs?strategyId=${strategyId}&groupId=${groupId}&test=true`,
       "patch",
     );
   }
 
-  public static runSimulations(
+  public static startStrategyRuns(
     stratIds: number[],
     groupId: number,
     notify = false,
@@ -150,16 +156,30 @@ export class StockAppAPI {
       str = "?strategyId=" + stratIds[0];
     }
     return this.request(
-      `api/run/simulation${str}&groupId=${groupId}${notify ? "&notify=true" : ""}`,
+      `api/run/strategy-runs${str}&groupId=${groupId}${notify ? "&alerts=true" : ""}`,
       "patch",
     );
   }
 
-  public static getCurrentRunningSimulations() {
+  /** @deprecated Use startStrategyRuns; retained for older frontend callers. */
+  public static runSimulations(strategyIds: number[], groupId: number, alerts = false) {
+    const strategyQuery = strategyIds.map((id) => `strategyId=${id}`).join("&");
     return this.request(
-      `api/run/current-simulations`,
+      `api/run/simulation?${strategyQuery}&groupId=${groupId}${alerts ? "&notify=true" : ""}`,
+      "patch",
+    );
+  }
+
+  public static getCurrentStrategyRuns() {
+    return this.request(
+      `api/run/current-strategy-runs`,
       "get",
     );
+  }
+
+  /** @deprecated Use getCurrentStrategyRuns. */
+  public static getCurrentRunningSimulations() {
+    return this.request("api/run/current-simulations", "get");
   }
 
   public static getAllStrategyNames() {
@@ -181,29 +201,36 @@ export class StockAppAPI {
     );
   }
 
-  public static pauseSimulation(id: number) {
+  public static pauseStrategyRun(id: number) {
     return this.request(
-      `api/run/pause-simulation`,
+      `api/run/pause-strategy-run`,
       "patch",
       { id },
     );
   }
 
-  public static resumeSimulation(id: number) {
+  public static resumeStrategyRun(id: number) {
     return this.request(
-      `api/run/resume-simulation`,
+      `api/run/resume-strategy-run`,
       "patch",
       { id },
     );
   }
 
-  public static endSimulation(id: number) {
+  public static endStrategyRun(id: number) {
     return this.request(
-      `api/run/end-simulation`,
+      `api/run/end-strategy-run`,
       "patch",
       { id },
     );
   }
+
+  /** @deprecated Use the strategy-run action methods. */
+  public static pauseSimulation(id: number) { return this.request("api/run/pause-simulation", "patch", { id }); }
+  /** @deprecated Use the strategy-run action methods. */
+  public static resumeSimulation(id: number) { return this.request("api/run/resume-simulation", "patch", { id }); }
+  /** @deprecated Use the strategy-run action methods. */
+  public static endSimulation(id: number) { return this.request("api/run/end-simulation", "patch", { id }); }
 
   public static getAllStrategies() {
     return this.request(

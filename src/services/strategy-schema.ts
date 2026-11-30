@@ -14,7 +14,7 @@ import { IScreener } from "../types/strategy-types";
  */
 export const SCREENERS_VERSION = 2;
 
-const OPERATORS = ["=", "!=", ">", ">=", "<", "<="] as const;
+const OPERATORS = ["=", "==", "!=", ">", ">=", "<", "<="] as const;
 const CONNECTORS = ["AND", "OR"] as const;
 /** Ids are short and safe to show and log: letters, digits, `_` and `-`. */
 const SCREENER_ID = /^[A-Za-z0-9_-]{1,64}$/;

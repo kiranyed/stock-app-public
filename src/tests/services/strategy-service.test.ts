@@ -98,7 +98,7 @@ describe("validateStrategyInput", () => {
     [
       "an unknown operator",
       enterFilters([filter("percentchange", "=>")]),
-      "screeners[0].buySellFilters.enter.filters[0].operator: operator must be one of = != > >= < <=",
+      "screeners[0].buySellFilters.enter.filters[0].operator: operator must be one of = == != > >= < <=",
     ],
     [
       "a compareVal that isn't a number, with no compare variable",

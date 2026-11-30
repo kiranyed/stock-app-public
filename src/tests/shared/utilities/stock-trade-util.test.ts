@@ -3,9 +3,6 @@ import { CONSTANTS, PeriodType } from "../../../shared/constants";
 import { IGain } from "../../../types/strategy-types";
 import { IGainTotal } from "../../../types/back-test-types";
 
-vi.mock("../../../shared/utilities/time-util", () => ({
-  getOffset: vi.fn().mockReturnValue(-300),
-}));
 const OFFSET = -300;
 describe("StockTradeUtil", () => {
   describe("computeOffset", () => {

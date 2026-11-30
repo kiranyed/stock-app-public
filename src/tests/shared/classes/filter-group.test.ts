@@ -24,6 +24,11 @@ describe("FilterGroup", () => {
       expect(group(pct(">", "10.5")).run({ percentchange1: { AAPL: 10.75 } }, "AAPL")).toBe(true);
     });
 
+    it("treats zero as a real value rather than a missing filter value", () => {
+      expect(group(pct("=", "0")).run({ percentchange1: { AAPL: 0 } }, "AAPL")).toBe(true);
+      expect(group(pct(">", "-1")).run({ percentchange1: { AAPL: 0 } }, "AAPL")).toBe(true);
+    });
+
     it("ands filters together", () => {
       const g = group(pct(">", "1"), { operator: "<", varName: "rsi", timeAgo: "14", compareVal: "30" });
       expect(g.run({ percentchange1: { AAPL: 2 }, rsi14: { AAPL: 20 } }, "AAPL")).toBe(true);
@@ -71,11 +76,15 @@ describe("FilterGroup", () => {
     it("should resolve the operator and return false for inequality", () => {
       const op1 = 10;
       const op2 = 5;
-      const operator = "==";
+      const operator = "!=";
 
       const result = filterGroup.resolveOperator(op1, op2, operator);
 
-      expect(result).toBe(false);
+      expect(result).toBe(true);
+    });
+
+    it("supports == as an equality alias", () => {
+      expect(filterGroup.resolveOperator(10, 10, "==")).toBe(true);
     });
 
     it("should resolve the operator and return true for greater than", () => {

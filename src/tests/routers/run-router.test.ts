@@ -3,13 +3,18 @@ import { StatusCodes } from "http-status-codes";
 import Error400 from "../../errors/error-400";
 import {
   endSimulation,
+  endStrategyRun,
   getBacktestResults,
   getCurrentSimulations,
+  getCurrentStrategyRuns,
   getRuns,
   getRunVars,
   pauseSimulation,
+  pauseStrategyRun,
   resumeSimulation,
+  resumeStrategyRun,
   runSimulations,
+  startStrategyRuns,
   runTests,
 } from "../../routers/run-router";
 import { RunService } from "../../services/run-service";
@@ -93,10 +98,19 @@ describe("run routes", () => {
       expect(service.start).toHaveBeenCalledWith(7, { strategyIds: [4], groupId: 3, notifyOnEntry: true });
     });
 
+    it("starts strategy runs with the preferred alerts parameter", async () => {
+      service.start.mockResolvedValue([{ id: 2 }] as never);
+      const { body } = await call(startStrategyRuns, { query: { strategyId: "4", groupId: "3", alerts: "true" } });
+      expect(body).toEqual({ runs: [{ id: 2 }] });
+      expect(service.start).toHaveBeenCalledWith(7, { strategyIds: [4], groupId: 3, notifyOnEntry: true });
+    });
+
     it("lists the caller's current simulations", async () => {
       service.listCurrent.mockResolvedValue([]);
       await call(getCurrentSimulations, {});
       expect(service.listCurrent).toHaveBeenCalledWith(7);
+      await call(getCurrentStrategyRuns, {});
+      expect(service.listCurrent).toHaveBeenLastCalledWith(7);
     });
 
     it("pauses, resumes and ends simulations by numeric id", async () => {
@@ -104,6 +118,9 @@ describe("run routes", () => {
       expect(service.pause).toHaveBeenCalledWith(7, 5);
       expect((await call(resumeSimulation, { body: { id: 5 } })).body).toBe("Resumed simulation with id: 5");
       expect((await call(endSimulation, { body: { id: 5 } })).body).toBe("Ended simulation with id: 5");
+      expect((await call(pauseStrategyRun, { body: { id: 5 } })).body).toBe("Paused strategy run with id: 5");
+      expect((await call(resumeStrategyRun, { body: { id: 5 } })).body).toBe("Resumed strategy run with id: 5");
+      expect((await call(endStrategyRun, { body: { id: 5 } })).body).toBe("Ended strategy run with id: 5");
     });
 
     it("rejects a missing or bad run id", async () => {

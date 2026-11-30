@@ -6,9 +6,6 @@ import { SchwabClient } from "../../providers/schwab/schwab-client";
 import { ICandleData } from "../../types/back-test-types";
 import { IFilter } from "../../types/strategy-types";
 
-vi.mock("../../shared/utilities/time-util", () => ({
-  getOffset: vi.fn().mockReturnValue(0),
-}));
 vi.mock("../../shared/utilities/strategy-util", () => ({
   StrategyUtil: {
     convertToVariableName: vi.fn().mockReturnValue("percentchange1"),

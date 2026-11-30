@@ -49,30 +49,19 @@ Existing users always log in, whatever the setting. An install that already has 
   - Hosted default: `0.0.0.0`, every IPv4 interface.
   - **In Docker, or on a VPS without a reverse proxy, set `LISTEN_HOST=0.0.0.0`** (or `::` for IPv4 and IPv6), or nothing outside the container or machine can connect. With a reverse proxy on the same machine, keep the default, so the app can only be reached through the proxy.
   - A name other than `localhost` isn't accepted, because the app would listen on only one of its addresses. Write the address itself, e.g. `LISTEN_HOST=192.168.1.20`.
-- `PORT`: the port, 3001 by default. The UI's dev server forwards to 3001, so change `target` in `webpack.config.js` too if you change it.
+- `PORT`: the main app port, 3001 by default. The UI's dev server forwards to 3001, so change `target` in `webpack.config.js` too if you change it.
+- `SCHWAB_TOKEN_PORT`: the loopback-only local-tool port, 3002 by default. It must differ from `PORT`; local tools use `http://localhost:3002/schwab-token` (or the configured port). The hosted profile leaves this listener off unless `SCHWAB_TOKEN_ROUTE=true`.
 - `DEV_SERVER_HOST`: where the UI's dev server (port 3000, `npm start` in the frontend folder) listens. The default is `127.0.0.1`. Not `localhost`, which would bind only the address it resolves to first (`::1` on macOS); browsers find `http://localhost:3000` on `127.0.0.1` too. Set `DEV_SERVER_HOST=0.0.0.0` in the shell that starts it to try the UI from another device, and only on a network you trust: anyone who reaches it reaches the API's login and sign-up.
 
 ### Running behind a reverse proxy
 
 A reverse proxy or tunnel on the same machine (nginx, Caddy, Apache, `cloudflared`, `tailscale serve`) connects to the app from `127.0.0.1`, so every outside request comes from loopback. Most of the app doesn't care: the API needs the login token, and sign-up is `first-user`. Sign up before you expose the app.
 
-`/schwab-token` is different: it has no login, and tells a local tool from an outside request only by the request itself (see "The access token for other tools on this machine"). Caddy, Traefik and Apache's `mod_proxy` add `X-Forwarded-For`, and the route refuses any request that carries it; check what yours adds. **nginx's `proxy_pass` adds nothing by default**: it sends `Host` set to the upstream it was given (`localhost:3001`) and adds no `X-Forwarded-For` or `Forwarded`. So with `location / { proxy_pass http://localhost:3001; }`, anyone on the internet who asks for `/schwab-token` arrives exactly as a local tool would, and gets the token. SSH port forwards, `socat` and other TCP forwarders add nothing either.
+`/schwab-token` has no login. It is served only by a separate listener on `127.0.0.1` and `::1` at `SCHWAB_TOKEN_PORT` (3002 by default), not by the main app port. A reverse proxy or tunnel pointed at the main port therefore cannot expose the token route, regardless of its forwarded headers or `Host` configuration. The dedicated listener still rejects browser-originated requests, DNS-rebinding Host headers, proxy headers, and (when configured) requests without `SCHWAB_TOKEN_SECRET`. Set `SCHWAB_TOKEN_ROUTE=false` if no local tool needs the token.
 
-If anything forwards outside requests to the app on this machine, do at least one of these:
-- set `SCHWAB_TOKEN_SECRET`, and give the same secret to your local tools (elliott-wave-trader and the like);
-- or turn the route off with `SCHWAB_TOKEN_ROUTE=false`, if no tool on this machine needs the token.
+Local tools such as elliott-wave-trader must use `http://localhost:3002/schwab-token` (or the configured `SCHWAB_TOKEN_PORT`) and must not rely on the main app port. The listener binds only inside the app's network namespace; tools in another container cannot reach it. Supporting cross-container access would require a separately designed listen-host setting and a required secret.
 
-For nginx, also add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (and `proxy_set_header Host $host;`), and `location = /schwab-token { return 404; }`, so the proxy never forwards the route at all.
-
-#### Proposal: serve `/schwab-token` on its own port (not built yet)
-
-The checks above depend on how the proxy is configured. A sturdier design would serve the token from a second listener, on its own port, that only ever listens on loopback, while the main port stops serving the route. A proxy is pointed at the main port, so however it is configured, it can't reach the token. What would change:
-- **The app:** a new setting, `SCHWAB_TOKEN_PORT` (e.g. `3002`). `start.ts` starts a second, minimal Express app with only `GET /schwab-token`: no CORS, no body parsing, no frontend files. It always listens on `127.0.0.1` and `::1`, whatever `LISTEN_HOST` says. The main app's `/schwab-token` answers 404. The browser, `Host` (now checked against the token port), proxy-header and secret checks stay, against browsers and DNS rebinding on this machine. `SCHWAB_TOKEN_ROUTE=false` starts no second listener at all, which is the hosted default.
-- **elliott-wave-trader and other local tools:** change `SCHWAB_TOKEN_URL` from `http://localhost:3001/schwab-token` to `http://localhost:3002/schwab-token`. Until they do, they get 404 from port 3001. To smooth that, the main port could keep serving the route for one release, logging a warning on each use.
-- **Self-hosted, no proxy:** nothing else changes; port 3002 has to be free on loopback.
-- **Behind a reverse proxy:** the nginx caveat above goes away, and `SCHWAB_TOKEN_SECRET` becomes optional again, as on a machine only you use.
-- **Docker:** loopback inside the container can't be reached from other containers. That doesn't change anything: today the route already refuses them, because they don't connect from loopback. A tool in another container would need its own `SCHWAB_TOKEN_LISTEN_HOST` plus a required secret; that's a separate decision.
-- **The dev server:** nothing; it already forwards only `/api/` and `/user/`.
+The dev server forwards only `/api/` and `/user/`; it does not expose the token listener.
 
 
 ## Market data
@@ -106,17 +95,18 @@ You can also sign in from the app's Settings page, which shows the sign-in's exp
 
 ### The access token for other tools on this machine
 
-Other programs on the same machine (scripts, CLI tools, servers such as elliott-wave-trader) can get the current access token from `GET http://localhost:3001/schwab-token`. It returns `{ token, accessToken, refreshTime }`, with `Cache-Control: no-store`. It has no login, so it only answers a program on this machine talking to the app directly:
+Other programs on the same machine (scripts, CLI tools, servers such as elliott-wave-trader) can get the current access token from `GET http://localhost:3002/schwab-token` (or the configured `SCHWAB_TOKEN_PORT`). It returns `{ token, accessToken, refreshTime }`, with `Cache-Control: no-store`. It has no login, so it only answers a program on this machine talking directly to the dedicated listener:
 - the connection comes from loopback (`127.0.0.1` or `::1`);
-- the `Host` header is `localhost`, `127.0.0.1` or `[::1]`, with the app's port or none. This stops DNS rebinding: a page on `http://rebind.example:3001` whose name is made to resolve to 127.0.0.1. Its fetch of `/schwab-token` is same-origin over plain http, so the browser sends neither `Origin` nor `Sec-Fetch-*`, and only `Host` gives it away;
-- there's no `Origin` or `Sec-Fetch-Site` header. This stops a page on another site that gets your browser to ask `http://localhost:3001/schwab-token` directly: a cross-origin request carries `Origin`, and browsers send `Sec-Fetch-*` to `localhost`, `127.0.0.1` and `[::1]` (they send Fetch Metadata only to https and local addresses, not on every request). Node's own `fetch` sends `Sec-Fetch-Mode` but not `Sec-Fetch-Site`, so it still works;
+- the `Host` header is `localhost`, `127.0.0.1` or `[::1]`, with the token listener's port or none. This stops DNS rebinding: a page on `http://rebind.example:3002` whose name is made to resolve to 127.0.0.1. Its fetch of `/schwab-token` is same-origin over plain http, so the browser sends neither `Origin` nor `Sec-Fetch-*`, and only `Host` gives it away;
+- there's no `Origin` or `Sec-Fetch-Site` header. This stops a page on another site that gets your browser to ask `http://localhost:3002/schwab-token` directly: a cross-origin request carries `Origin`, and browsers send `Sec-Fetch-*` to `localhost`, `127.0.0.1` and `[::1]` (they send Fetch Metadata only to https and local addresses, not on every request). Node's own `fetch` sends `Sec-Fetch-Mode` but not `Sec-Fetch-Site`, so it still works;
 - there's no `Forwarded`, `X-Forwarded-*`, `Via` or `X-Real-IP` header, so it didn't come through a reverse proxy that marks what it forwards. nginx doesn't by default; see "Running behind a reverse proxy". The UI's dev server doesn't forward this route at all, and marks what it does forward.
 
-Anything else gets `403 {"error":"Forbidden"}`; the server log says which check failed. There are no CORS headers on this route. `curl http://localhost:3001/schwab-token`, axios and Node's `fetch` work as they are. If the tool's environment sets `HTTP_PROXY`, make sure `NO_PROXY` includes `localhost`, or the request goes through that proxy and won't reach the app directly.
+Anything else gets `403 {"error":"Forbidden"}`; the server log says which check failed. There are no CORS headers on this route. The main app port always returns 404 for `/schwab-token`; the endpoint exists only on the separate loopback listener. `curl http://localhost:3002/schwab-token`, axios and Node's `fetch` work. If the tool's environment sets `HTTP_PROXY`, make sure `NO_PROXY` includes `localhost`, or the request goes through that proxy and won't reach the listener directly.
 
 Settings in `.env`, both optional:
 - `SCHWAB_TOKEN_ROUTE`: `true` or `false`. On by default for a self-hosted copy and off for `DEPLOYMENT=hosted`; when it's off the route answers 404.
-- `SCHWAB_TOKEN_SECRET`: when set, callers must also send `Authorization: Bearer <the secret>` (`Bearer` in any case), or they get `401 {"error":"Unauthorized"}`. Not needed on a machine only you use. Set it if other people or containers share this machine's loopback, or if anything on this machine forwards outside requests to the app (see "Running behind a reverse proxy"). Then give the tool the same secret, e.g. `curl -H "Authorization: Bearer $SCHWAB_TOKEN_SECRET" http://localhost:3001/schwab-token`.
+- `SCHWAB_TOKEN_PORT`: the token listener's port, 3002 by default; it must differ from `PORT`.
+- `SCHWAB_TOKEN_SECRET`: when set, callers must also send `Authorization: Bearer <the secret>` (`Bearer` in any case), or they get `401 {"error":"Unauthorized"}`. Not needed on a machine only you use. Set it if other processes share this machine's loopback or if a proxy is explicitly configured to forward the token port. Then give the tool the same secret, e.g. `curl -H "Authorization: Bearer $SCHWAB_TOKEN_SECRET" http://localhost:3002/schwab-token`.
 
 ## Back tests
 

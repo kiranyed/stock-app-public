@@ -16,12 +16,12 @@ const server = new AppServer();
 const boot = async () => {
   const bootTime = Date.now();
   // first, so a bad PORT or LISTEN_HOST stops startup before anything else runs
-  const { port, listen } = settings();
+  const { port, listen, schwabTokenPort } = settings();
   await DatabaseAPI.createConnection();
   await SchwabAuth.initialize();
   BackTestPool.start();
   AlertOutbox.start();
-  await server.start(port, listen);
+  await server.start(port, listen, schwabTokenPort);
   console.debug('booting up');
 
   // not awaited: warming up every group can take minutes, and nothing else should wait for it

@@ -77,15 +77,23 @@ export class FilterGroup {
   }
 
   resolveOperator(
-    op1: number | string,
-    op2: number | string,
+    op1: number | string | undefined,
+    op2: number | string | undefined,
     operator: string,
   ) {
-    if (!op1 || op1 === "placeholder") {
+    if (
+      op1 === undefined ||
+      op2 === undefined ||
+      op1 === "placeholder" ||
+      op2 === "placeholder" ||
+      (typeof op1 === "number" && !Number.isFinite(op1)) ||
+      (typeof op2 === "number" && !Number.isFinite(op2))
+    ) {
       return false;
     }
     switch (operator) {
       case "=":
+      case "==":
         return op1 === op2;
       case "!=":
         return op1 !== op2;

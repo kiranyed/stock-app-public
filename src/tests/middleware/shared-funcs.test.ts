@@ -264,7 +264,7 @@ describe("shared-funcs", () => {
     });
 
     it("should validate all valid operators", () => {
-      const operators = [">", ">=", "<", "<=", "="];
+      const operators = [">", ">=", "<", "<=", "=", "=="];
       operators.forEach((operator) => {
         const filter: IFilter = {
           varName: "priceSma",
@@ -309,7 +309,7 @@ describe("shared-funcs", () => {
     });
     it("shoudl throw Error400 for invalid operators in filters", () => {
       const filters = [
-        { varName: "priceSma", operator: "==", compareVal: "100" },
+        { varName: "priceSma", operator: "===", compareVal: "100" },
         { varName: "volumeSma", operator: "<<", compareVal: "1000" },
       ];
       expect(() => validateFilter(filters[0])).toThrow(Error400);

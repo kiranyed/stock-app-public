@@ -9,15 +9,24 @@ import userRouter from "../routers/user-router";
 import { localTokenRoute } from "../routers/schwab-router";
 import { corsMiddleware } from "../middleware/cors-middleware";
 import { errorCatcher, errorMiddleware } from "../middleware/error-middleware";
+import { settings } from "../shared/settings";
+
+const LOCAL_TOKEN_LISTEN_ADDRESSES: IListenAddress[] = [
+  { host: "127.0.0.1", optional: true },
+  { host: "::1", optional: true },
+];
 
 class AppServer {
   private readonly SERVER_START_MSG = "Server started on ";
   public app: Express;
+  private readonly localTokenApp: Express;
 
   constructor() {
     this.app = express();
+    this.localTokenApp = express();
     this.configureMiddleware();
     this.setupRoutes();
+    this.localTokenApp.get("/schwab-token", ...localTokenRoute);
 
     if (process.env.NODE_ENV !== "production") {
       this.app.get(/.*/, (_, res) => {
@@ -38,7 +47,9 @@ class AppServer {
     const cors = corsMiddleware();
     this.app.use("/api", cors, appRouter); // Attach all routers under '/api'
     this.app.use("/user", cors, userRouter);
-    this.app.get("/schwab-token", ...localTokenRoute); // other programs on this machine only; see schwab-router.ts
+    // Keep an explicit 404 on the proxy-facing app; the token route only exists on a second,
+    // loopback-only listener, so proxy configuration cannot expose it accidentally.
+    this.app.get("/schwab-token", (_req, res) => res.status(404).json({ error: "Not found" }));
     this.app.use(errorCatcher, errorMiddleware); // e.g. malformed JSON bodies, which fail before any router
   }
 
@@ -53,14 +64,35 @@ class AppServer {
   }
 
   /** Listens on each address (`LISTEN_HOST`, read by the caller from settings) at `port`. */
-  public async start(port: number, addresses: IListenAddress[]): Promise<Server[]> {
+  public async start(
+    port: number,
+    addresses: IListenAddress[],
+    localTokenPort = settings().schwabTokenPort,
+  ): Promise<Server[]> {
+    const resolved = settings();
+    if (resolved.schwabTokenRoute && port !== 0 && port === localTokenPort) {
+      throw new Error("SCHWAB_TOKEN_PORT must differ from PORT when SCHWAB_TOKEN_ROUTE is enabled");
+    }
     const servers = await listenAll(this.app, port, addresses);
+    if (resolved.schwabTokenRoute) {
+      try {
+        servers.push(...(await listenAll(this.localTokenApp, localTokenPort, LOCAL_TOKEN_LISTEN_ADDRESSES)));
+      } catch (err) {
+        await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
+        throw err;
+      }
+    }
     console.log(this.SERVER_START_MSG + servers.map(addressUrl).join(", "));
     return servers;
   }
 
   public getExpressInstance() {
     return this.app;
+  }
+
+  /** Exposed for the real-server security tests; production starts it only on loopback. */
+  public getLocalTokenExpressInstance() {
+    return this.localTokenApp;
   }
 }
 

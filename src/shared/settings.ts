@@ -64,6 +64,8 @@ export interface ISettings {
   listen: IListenAddress[];
   /** The port the server listens on (`PORT`), 3001 by default. */
   port: number;
+  /** Loopback-only port for local token clients (`SCHWAB_TOKEN_PORT`), 3002 by default. */
+  schwabTokenPort: number;
 }
 
 const MINUTE = 60_000;
@@ -74,7 +76,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const defaultWorkers = () => Math.min(4, Math.max(1, os.availableParallelism() - 1));
 
 /** What a profile picks. `listenHost` is the `LISTEN_HOST` text it stands for. */
-type IProfileDefaults = Omit<ISettings, "deployment" | "corsOrigins" | "listen" | "port"> & { listenHost: string };
+type IProfileDefaults = Omit<ISettings, "deployment" | "corsOrigins" | "listen" | "port" | "schwabTokenPort"> & { listenHost: string };
 
 const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
   "self-hosted": () => ({
@@ -209,7 +211,7 @@ export const settings = (): ISettings => {
     throw new Error(`DEPLOYMENT must be "self-hosted" or "hosted"; got "${deployment}"`);
   }
   const { listenHost, ...defaults } = DEFAULTS[deployment]();
-  return {
+  const resolved: ISettings = {
     deployment,
     backTestWorkers: wholeNumber("BACKTEST_WORKERS", defaults.backTestWorkers),
     backTestsPerUser: wholeNumber("BACKTEST_MAX_PER_USER", defaults.backTestsPerUser),
@@ -222,5 +224,10 @@ export const settings = (): ISettings => {
     signUp: signUpMode("SIGN_UP", defaults.signUp),
     listen: listenAddresses("LISTEN_HOST", listenHost),
     port: wholeNumber("PORT", 3001, 65535),
+    schwabTokenPort: wholeNumber("SCHWAB_TOKEN_PORT", 3002, 65535),
   };
+  if (resolved.schwabTokenRoute && resolved.port !== 0 && resolved.port === resolved.schwabTokenPort) {
+    throw new Error("SCHWAB_TOKEN_PORT must differ from PORT when SCHWAB_TOKEN_ROUTE is enabled");
+  }
+  return resolved;
 };

@@ -96,12 +96,6 @@ export interface TransactionEntity {
   simulation: boolean;
 }
 
-export interface IStockInfo {
-  symbol: string;
-  marketCap: number;
-  labels: string;
-}
-
 /** How many runs (`live_job`) and saved back-test results point at a strategy or group. */
 export interface IRunHistoryCount {
   id: number;

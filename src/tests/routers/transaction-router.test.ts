@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import Error400 from "../../errors/error-400";
-import { getSimulationTransactions } from "../../routers/transaction-router";
+import { getRunClosedTrades, getSimulationTransactions } from "../../routers/transaction-router";
 import { TransactionService } from "../../services/transaction-service";
 import type { Mock } from "vitest";
 
@@ -27,6 +27,13 @@ describe("transaction routes", () => {
     expect(res.status).toHaveBeenCalledWith(StatusCodes.OK);
     expect(body).toEqual({ simTransactions: [{ runId: 1 }] });
     expect(list).toHaveBeenCalledWith(7, "simulation", [1, 2], 500);
+  });
+
+  it("lists closed trades under the clearer transactions response key", async () => {
+    const { res, body } = await call(getRunClosedTrades, { runId: "1", pingTime: "0" });
+    expect(res.status).toHaveBeenCalledWith(StatusCodes.OK);
+    expect(body).toEqual({ transactions: [{ runId: 1 }] });
+    expect(list).toHaveBeenCalledWith(7, "simulation", [1], 0);
   });
 
   it.each([

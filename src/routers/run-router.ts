@@ -38,9 +38,10 @@ const runTests = handle(async (req, res) => {
 
 const start = () =>
   handle(async (req, res) => {
+    const alerts = req.query.alerts === "true" || req.query.notify === "true";
     const runs = await RunService.start(userOf(req), {
       ...strategiesAndGroup(req),
-      notifyOnEntry: req.query.notify === "true",
+      notifyOnEntry: alerts,
     });
     res.status(StatusCodes.OK).json({ runs });
   });
@@ -50,25 +51,29 @@ const listCurrent = () =>
     res.status(StatusCodes.OK).json(await RunService.listCurrent(userOf(req)));
   });
 
-const pause = () =>
+const pause = (message: "simulation run" | "strategy run") =>
   handle(async (req, res) => {
     const id = parseId(req.body?.id);
     await RunService.pause(userOf(req), id);
-    res.status(StatusCodes.OK).json(`Paused simulation run with id: ${id}`);
+    res.status(StatusCodes.OK).json(`Paused ${message} with id: ${id}`);
   });
 
-const resume = () =>
+const resume = (legacy: boolean) =>
   handle(async (req, res) => {
     const id = parseId(req.body?.id);
     await RunService.resume(userOf(req), id);
-    res.status(StatusCodes.OK).json(`Resumed simulation with id: ${id}`);
+    res
+      .status(StatusCodes.OK)
+      .json(legacy ? `Resumed simulation with id: ${id}` : `Resumed strategy run with id: ${id}`);
   });
 
-const end = () =>
+const end = (legacy: boolean) =>
   handle(async (req, res) => {
     const id = parseId(req.body?.id);
     await RunService.end(userOf(req), id);
-    res.status(StatusCodes.OK).json(`Ended simulation with id: ${id}`);
+    res
+      .status(StatusCodes.OK)
+      .json(legacy ? `Ended simulation with id: ${id}` : `Ended strategy run with id: ${id}`);
   });
 
 /** GET /get-runs?id=1&id=2 → { arr: the caller's runs among those ids } */
@@ -95,9 +100,14 @@ const getBacktestResults = handle(async (req, res) => {
 
 const runSimulations = start();
 const getCurrentSimulations = listCurrent();
-const pauseSimulation = pause();
-const resumeSimulation = resume();
-const endSimulation = end();
+const pauseSimulation = pause("simulation run");
+const resumeSimulation = resume(true);
+const endSimulation = end(true);
+const pauseStrategyRun = pause("strategy run");
+const resumeStrategyRun = resume(false);
+const endStrategyRun = end(false);
+const startStrategyRuns = start();
+const getCurrentStrategyRuns = listCurrent();
 
 router.patch("/back-test", runTests);
 router.patch("/simulation", runSimulations);
@@ -105,6 +115,12 @@ router.get("/current-simulations", getCurrentSimulations);
 router.patch("/pause-simulation", pauseSimulation);
 router.patch("/resume-simulation", resumeSimulation);
 router.patch("/end-simulation", endSimulation);
+// Preferred paper-run terminology; legacy paths above remain available for existing clients.
+router.patch("/strategy-runs", startStrategyRuns);
+router.get("/current-strategy-runs", getCurrentStrategyRuns);
+router.patch("/pause-strategy-run", pauseStrategyRun);
+router.patch("/resume-strategy-run", resumeStrategyRun);
+router.patch("/end-strategy-run", endStrategyRun);
 router.get("/get-runs", getRuns);
 router.get("/vars", getRunVars);
 router.get("/back-test-results", getBacktestResults);
@@ -116,6 +132,11 @@ export {
   pauseSimulation,
   resumeSimulation,
   endSimulation,
+  pauseStrategyRun,
+  resumeStrategyRun,
+  endStrategyRun,
+  startStrategyRuns,
+  getCurrentStrategyRuns,
   getRuns,
   getRunVars,
   getBacktestResults,

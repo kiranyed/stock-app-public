@@ -13,6 +13,7 @@ const NAMES = [
   "SIGN_UP",
   "LISTEN_HOST",
   "PORT",
+  "SCHWAB_TOKEN_PORT",
 ];
 const saved: Record<string, string | undefined> = {};
 
@@ -101,6 +102,14 @@ describe("settings", () => {
     expect(settings().schwabTokenRoute).toBe(true);
     process.env.SCHWAB_TOKEN_ROUTE = "yes";
     expect(() => settings()).toThrow('SCHWAB_TOKEN_ROUTE must be true or false; got "yes"');
+  });
+
+  it("uses a separate token port and rejects configuring it to the main app port", () => {
+    expect(settings().schwabTokenPort).toBe(3002);
+    process.env.SCHWAB_TOKEN_PORT = "4002";
+    expect(settings().schwabTokenPort).toBe(4002);
+    process.env.PORT = "4002";
+    expect(() => settings()).toThrow("SCHWAB_TOKEN_PORT must differ from PORT when SCHWAB_TOKEN_ROUTE is enabled");
   });
 
   it("allows no CORS origins by default, in either profile", () => {

@@ -20,13 +20,22 @@ vi.mock("../../providers/schwab/schwab-auth", async (importOriginal) => {
  * The real AppServer on an ephemeral loopback port, so every request arrives from 127.0.0.1 the
  * way a browser or a reverse proxy on this machine would. What tells them apart is the headers.
  */
-const ENV = ["CORS_ORIGINS", "SCHWAB_TOKEN_ROUTE", "SCHWAB_TOKEN_SECRET", "DEPLOYMENT", "JWT_SECRET", "LISTEN_HOST"];
+const ENV = ["CORS_ORIGINS", "SCHWAB_TOKEN_ROUTE", "SCHWAB_TOKEN_SECRET", "SCHWAB_TOKEN_PORT", "DEPLOYMENT", "JWT_SECRET", "LISTEN_HOST"];
 const saved: Record<string, string | undefined> = {};
 let server: Server;
 let port: number;
+let appServer: AppServer;
 
 const start = async () => {
-  server = new AppServer().getExpressInstance().listen(0, "127.0.0.1");
+  appServer = new AppServer();
+  server = appServer.getLocalTokenExpressInstance().listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  port = (server.address() as AddressInfo).port;
+};
+
+const startMain = async () => {
+  appServer = new AppServer();
+  server = appServer.getExpressInstance().listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   port = (server.address() as AddressInfo).port;
 };
@@ -128,18 +137,30 @@ describe("GET /schwab-token", () => {
   });
 
   it("answers a tool on either loopback family when started the default way (LISTEN_HOST=localhost)", async () => {
-    const servers = await new AppServer().start(0, settings().listen);
+    const servers = await new AppServer().start(0, settings().listen, 0);
     try {
       for (const server of servers) {
         const { address, family, port: p } = server.address() as AddressInfo;
         const host = family === "IPv6" ? `[${address}]` : address;
         const res = await fetch(`http://${host}:${p}/schwab-token`);
-        expect(res.status, host).toBe(200);
-        expect((await res.json()).accessToken).toBe("live-access-token");
+        if (p === (servers[0].address() as AddressInfo).port) {
+          expect(res.status, host).toBe(404);
+        } else {
+          expect(res.status, host).toBe(200);
+          expect((await res.json()).accessToken).toBe("live-access-token");
+        }
       }
     } finally {
       await Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))));
     }
+  });
+
+  it("keeps the token endpoint off the main app listener even when it is enabled", async () => {
+    await startMain();
+    const res = await request(server).get("/schwab-token").set("Host", `localhost:${port}`);
+    expect(res.status).toBe(404);
+    expectNoToken(res);
+    expect(SchwabAuth.getAccessToken).not.toHaveBeenCalled();
   });
 
   it("does not answer a CORS preflight with CORS headers", async () => {
@@ -229,7 +250,7 @@ describe("CORS on the REST API", () => {
   const auth = () => jwt.sign({ sub: 1 }, "test-jwt-secret");
 
   it("sends no CORS headers by default: the frontend is same-origin, through Express or the dev server's proxy", async () => {
-    await start();
+    await startMain();
     const res = await request(server)
       .get("/api/settings")
       .set("x-access-token", auth())
@@ -247,7 +268,7 @@ describe("CORS on the REST API", () => {
 
   it("allows only the origins in CORS_ORIGINS", async () => {
     process.env.CORS_ORIGINS = "http://localhost:3000, https://stocks.example";
-    await start();
+    await startMain();
     const allowed = await request(server)
       .get("/api/settings")
       .set("x-access-token", auth())
@@ -285,7 +306,7 @@ describe("CORS on the REST API", () => {
 
   it("still needs the login token, whatever the origin", async () => {
     process.env.CORS_ORIGINS = "https://stocks.example";
-    await start();
+    await startMain();
     const res = await request(server).get("/api/settings").set("Origin", "https://stocks.example");
     expect(res.status).toBe(401);
   });

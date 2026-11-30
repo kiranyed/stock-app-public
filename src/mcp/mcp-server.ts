@@ -76,7 +76,7 @@ export const createMcpServer = (userId: number, version = "1.0.0"): McpServer =>
     {
       title: "List live runs",
       description:
-        "Your active and paused paper simulations, with their strategy, group, status and start time. The status is the database's; this server doesn't run them.",
+        "Your active and paused strategy runs (paper trading), with their strategy, group, status and start time. The status is the database's; this server doesn't run them.",
       annotations: readOnly,
     },
     () =>
@@ -110,7 +110,7 @@ export const createMcpServer = (userId: number, version = "1.0.0"): McpServer =>
     "list_transactions",
     {
       title: "List transactions of live runs",
-      description: "Closed trades of your paper simulations: symbol, time, profit and percent gain. Runs that aren't yours are left out.",
+      description: "Closed trades from your paper strategy runs: symbol, time, profit and percent gain. Runs that aren't yours are left out.",
       inputSchema: {
         runIds: z.array(id("Run id")).min(1).describe("Run ids, from list_runs"),
         since: z.number().int().min(0).default(0).describe("Only trades after this time (Unix ms)"),

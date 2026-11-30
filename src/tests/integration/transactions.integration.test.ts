@@ -39,12 +39,12 @@ describe("Integration - Transactions", () => {
   });
 
   it("records simulated trades, including gains of 10% or more", async () => {
-    expect(await TransactionRepository.recordTransactionSim("AAPL", 2000, 150.25, 12.5, true, simRun)).toEqual(expect.any(Number));
+    expect(await TransactionRepository.recordTransactionSim("X:BTCUSD", 2000, 150.25, 12.5, true, simRun)).toEqual(expect.any(Number));
   });
 
   it("lets the owner read transactions with the run id and numeric gains", async () => {
     const [sim] = await TransactionService.list(owner, "simulation", [simRun], 0);
-    expect(sim).toMatchObject({ runId: simRun, symbol: "AAPL", netGain: 150.25, netPercentGain: 12.5, long: true });
+    expect(sim).toMatchObject({ runId: simRun, symbol: "X:BTCUSD", netGain: 150.25, netPercentGain: 12.5, long: true });
   });
 
   it("shows another user nothing, and only rows after pingTime", async () => {

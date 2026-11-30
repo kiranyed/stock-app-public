@@ -2,26 +2,6 @@ import { CONSTANTS, PeriodType } from "../constants";
 import { IGainTotal } from "../../types/back-test-types";
 import { IFilterData } from "../../types/data-processing-types";
 import { IGain } from "../../types/strategy-types";
-import { getOffset } from "./time-util";
-let EAST_COAST_OFFSET = NaN;
-
-function initOffset() {
-  //console.log('initing offset');
-  if (!isNaN(EAST_COAST_OFFSET)) {
-    return EAST_COAST_OFFSET;
-  } else {
-    const date = new Date();
-    const eastCoastDate = new Date(
-      date.toLocaleString("en-US", { timeZone: "America/New_York" }),
-    );
-    const date2 = new Date(eastCoastDate.toString());
-    EAST_COAST_OFFSET = Math.round(
-      (date2.getTime() - date.getTime()) / CONSTANTS.MILLIS_IN_MINUTE,
-    );
-  }
-}
-
-initOffset();
 
 export class StockTradeUtil {
   static formatter = new Intl.DateTimeFormat("en-US", {
@@ -63,18 +43,6 @@ const eastCoastDate = new Date(formatter.format(date));
 
   /* whatever timezone this app is running in (it'll be running in some server in AWS, so it'll probably be a diff
     time zone than east coast, get the difference in minutes between it and the east coast time*/
-  public static initOffset() {
-    EAST_COAST_OFFSET = getOffset();
-    // if (OFFSET) {
-    //     return OFFSET;
-    // } else {
-    //     const date = new Date();
-    //     const eastCoastDate = new Date(date.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    //     const date2 = new Date(eastCoastDate.toString());
-    //     OFFSET = Math.round((date2.getTime() - date.getTime()) / CONSTANTS.MILLIS_IN_MINUTE);
-    // }
-  }
-
   /* get the gains for a backtest*/
   public static getGainsNumbers(gains: number[], portfolioSize = 1) {
     let total = 1;

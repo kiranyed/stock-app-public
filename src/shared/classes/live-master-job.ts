@@ -154,6 +154,7 @@ export class LiveMasterJob extends MasterJob {
         TradeLogger.log(`ended run id ${id}`);
         TradeLogger.renameStrategyLog(`Run${run.getId()}`);
         this.jobs.splice(i, 1);
+        this.unregister([run]);
         return;
       }
     }
@@ -164,6 +165,7 @@ export class LiveMasterJob extends MasterJob {
         TradeLogger.log(`ended run id ${id}`);
         TradeLogger.renameStrategyLog(`Run${run.getId()}`);
         this.pausedJobs.splice(i, 1);
+        this.unregister([run]);
         return;
       }
     }
@@ -178,5 +180,6 @@ export class LiveMasterJob extends MasterJob {
 
     this.jobs = [];
     this.pausedJobs = [];
+    this.unregister(allStrats);
   }
 }

@@ -5,13 +5,27 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
     http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
 
-    <!-- Runs before every other changeset, so it sees the database as this update found it.
-         A new install (no live_job table yet) records it as EXECUTED. A database made by an
-         older version, which already has its tables, records it as MARK_RAN.
+        <!-- Runs before every other changeset, so it sees the database as this update found it.
+            A new install (no app tables yet) records it as EXECUTED. A database made by an
+            older version, which already has any app tables, records it as MARK_RAN.
          drop-trading-tables-on-new-install, at the end, reads which one it was. -->
     <changeSet id="new-install-marker" author="claude">
-        <preConditions onFail="MARK_RAN">
-            <not><tableExists tableName="live_job"/></not>
+        <preConditions onFail="MARK_RAN" onError="MARK_RAN">
+            <and>
+                <not><tableExists tableName="properties"/></not>
+                <not><tableExists tableName="user"/></not>
+                <not><tableExists tableName="stock_group"/></not>
+                <not><tableExists tableName="stockinfo"/></not>
+                <not><tableExists tableName="strategy"/></not>
+                <not><tableExists tableName="live_job"/></not>
+                <not><tableExists tableName="transaction_sim"/></not>
+                <not><tableExists tableName="backtest_result"/></not>
+                <not><tableExists tableName="alert_outbox"/></not>
+                <not><tableExists tableName="paper_position"/></not>
+                <not><tableExists tableName="positions"/></not>
+                <not><tableExists tableName="transaction_real"/></not>
+                <not><tableExists tableName="stockinfotest"/></not>
+            </and>
         </preConditions>
         <comment>Marks a new install. Changes nothing.</comment>
         <empty/>
@@ -64,6 +78,14 @@
     <changeSet id="widen-transaction-percent" author="claude">
         <sqlFile
             path="widen-transaction-percent.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="widen-transaction-symbol" author="claude">
+        <sqlFile
+            path="widen-transaction-symbol.sql"
             relativeToChangelogFile="true"
             encoding="UTF-8"
             splitStatements="true"
@@ -142,5 +164,37 @@
         </preConditions>
         <dropTable tableName="transaction_real"/>
         <dropTable tableName="positions"/>
+    </changeSet>
+    <!-- These unused tables only contain the ten static starter rows on a new install.
+         Existing databases are protected by the marker; the row checks also preserve any
+         manually maintained data rather than dropping it as part of this cleanup. -->
+    <changeSet id="drop-unused-stock-info-tables-on-new-install" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM ${database.databaseChangeLogTableName}
+                WHERE ID = 'new-install-marker' AND AUTHOR = 'claude' AND EXECTYPE = 'EXECUTED'
+            </sqlCheck>
+            <tableExists tableName="stockinfo"/>
+            <tableExists tableName="stockinfotest"/>
+            <sqlCheck expectedResult="10">
+                SELECT COUNT(*) FROM stockinfo
+                 WHERE marketCap IS NULL AND earningsdate IS NULL AND (
+                     (symbol = 'AAPL' AND labels = 'tech')
+                   OR (symbol = 'AGQ' AND labels = 'silver,etf,leveraged')
+                   OR (symbol = 'AMD' AND labels = 'tech')
+                   OR (symbol = 'AMZN' AND labels = 'tech')
+                   OR (symbol = 'AR' AND labels = 'ng')
+                   OR (symbol = 'ARCH' AND labels = 'coal')
+                   OR (symbol = 'BABA' AND labels = 'china,tech')
+                   OR (symbol = 'BTU' AND labels = 'coal')
+                   OR (symbol = 'CCJ' AND labels = 'uranium')
+                         OR (symbol = 'CLF' AND labels = 'steel')
+                     )
+            </sqlCheck>
+            <sqlCheck expectedResult="10">SELECT COUNT(*) FROM stockinfo</sqlCheck>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM stockinfotest</sqlCheck>
+        </preConditions>
+        <dropTable tableName="stockinfotest"/>
+        <dropTable tableName="stockinfo"/>
     </changeSet>
 </databaseChangeLog>

@@ -6,7 +6,7 @@ import {
   AutoCompleteCompleteEvent,
 } from "primereact/autocomplete";
 import "./run-strategies.scss";
-import { SimulationTable } from "./simulation-table";
+import { StrategyRunTable } from "./strategy-run-table";
 import { IStrategyRun, ITransaction, NameIdPair } from "../../shared/types";
 import { StockAppAPI } from "../../shared/utilities/stock-app-api";
 import React from "react";
@@ -30,19 +30,19 @@ function splitByRunId(
 }
 
 const RunStrategiesPage: React.FC = () => {
-  const simLastPingTime = useRef(0);
-  const currentSimulationsRef = useRef<IStrategyRun[]>([]);
+  const lastTradePingTime = useRef(0);
+  const currentRunsRef = useRef<IStrategyRun[]>([]);
 
-  const [simulationError, setSimulationError] = useState("");
-  const [currentSimulations, setCurrentSimulations] = useState<IStrategyRun[]>(
+  const [runError, setRunError] = useState("");
+  const [currentRuns, setCurrentRuns] = useState<IStrategyRun[]>(
     [],
   );
-  const [notifyOnEntry, setNotifyOnEntry] = useState(false);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
   //const [prevRuns, setPrevRuns] = useState<unknown[]>([]);
   const [filteredGroupNameIdPairs, setFilteredGroupNameIdPairs] = useState<
     NameIdPair[]
   >([]);
-  const [simulationGroup, setSimulationGroup] = useState<NameIdPair>({
+  const [selectedGroup, setSelectedGroup] = useState<NameIdPair>({
     name: "",
     id: 0,
   });
@@ -56,16 +56,15 @@ const RunStrategiesPage: React.FC = () => {
     [],
   );
   const [strategyNames, setStrategyNames] = useState<NameIdPair[]>([]);
-  const [simTransactions, setSimTransactions] = useState<
+  const [closedTrades, setClosedTrades] = useState<
     Record<string | number, ITransaction[]>
   >({ 0: [] });
-  //const [previousSimulationStrategyNames, setPreviousSimulationStrategyNames] = useState<NameIdPair[]>([]);
 
-  const changeSimNames = (e: AutoCompleteChangeEvent) =>
+  const changeStrategyNames = (e: AutoCompleteChangeEvent) =>
     setStrategyNames(e.value);
-  const changeGroupName1 = (e: AutoCompleteChangeEvent) =>
-    setSimulationGroup(e.target.value);
-  const toggleNotifyOnEntry = () => setNotifyOnEntry((prev) => !prev);
+  const changeGroupName = (e: AutoCompleteChangeEvent) =>
+    setSelectedGroup(e.target.value);
+  const toggleAlerts = () => setAlertsEnabled((prev) => !prev);
 
   const searchNames = (event: AutoCompleteCompleteEvent) => {
     setTimeout(() => {
@@ -85,19 +84,19 @@ const RunStrategiesPage: React.FC = () => {
     }, 200);
   };
 
-  const removeSimulation = (id: number) => {
-    setCurrentSimulations((prev) => prev.filter((sim) => sim.id !== id));
-    setSimTransactions((prev) => {
+  const removeRun = (id: number) => {
+    setCurrentRuns((prev) => prev.filter((run) => run.id !== id));
+    setClosedTrades((prev) => {
       const { [id]: _, ...rest } = prev;
       void _;
       return rest;
     });
   };
 
-  const appendSimulationTransactions = useCallback(
+  const appendClosedTrades = useCallback(
     (transactions: ITransaction[]) => {
       const split = splitByRunId(transactions);
-      setSimTransactions((state) => {
+      setClosedTrades((state) => {
         const newState: Record<string, ITransaction[]> = { ...state };
         for (const [key, value] of Object.entries(split)) {
           newState[key] = state[key] ? [...state[key], ...value] : value;
@@ -108,16 +107,16 @@ const RunStrategiesPage: React.FC = () => {
     [],
   );
 
-  const validateSimulation = () => {
+  const validateRun = () => {
     let errorText = "";
-    if (strategyNames.length === 0 || !simulationGroup) {
+    if (strategyNames.length === 0 || !selectedGroup) {
       errorText = "Please select at least one strategy and a group";
     } else {
       for (const sim of strategyNames) {
         if (
-          currentSimulations.findIndex((curSim) => curSim.id === sim.id) > -1
+          currentRuns.findIndex((run) => run.id === sim.id) > -1
         ) {
-          errorText = `Simulation ${sim.name} already running.`;
+          errorText = `${sim.name} already has a running strategy run.`;
           break;
         }
       }
@@ -125,21 +124,21 @@ const RunStrategiesPage: React.FC = () => {
     return errorText;
   };
 
-  const runSimulations = () => {
-    const error = validateSimulation();
+  const startStrategyRuns = () => {
+    const error = validateRun();
     if (error) {
-      setSimulationError(error);
+      setRunError(error);
       return;
     }
-    StockAppAPI.runSimulations(
+    StockAppAPI.startStrategyRuns(
       strategyNames.map((s) => s.id),
-      simulationGroup.id,
-      notifyOnEntry,
+      selectedGroup.id,
+      alertsEnabled,
     )
       .then((resp) => {
-        console.log("success initializing simulations");
-        setSimulationError("");
-        setCurrentSimulations((state) => [
+        console.log("success starting strategy runs");
+        setRunError("");
+        setCurrentRuns((state) => [
           ...state,
           ...resp.runs.map(
             (run: { id: number; strategy_id: number; start_time: string }) => ({
@@ -147,62 +146,62 @@ const RunStrategiesPage: React.FC = () => {
               strategyName:
                 strategyNameIdPairs.find((pair) => pair.id === run.strategy_id)
                   ?.name || "",
-              groupName: simulationGroup.name,
+              groupName: selectedGroup.name,
               startTime: run.start_time,
             }),
           ),
         ]);
         setStrategyNames([]);
-        getSimulationsTransactions(0);
+        getClosedTrades(0);
       })
       .catch((err) => {
-        setSimulationError(err.response?.data?.message);
+        setRunError(err.response?.data?.message);
         console.log("Error:", err.response?.data?.message);
       });
   };
 
-  const getSimulationsTransactions = useCallback(
+  const getClosedTrades = useCallback(
     (pingTime: number, runIds?: number[]) => {
-      const ids = runIds ?? getIdArr(currentSimulationsRef.current);
+      const ids = runIds ?? getIdArr(currentRunsRef.current);
       if (!ids.length) return;
-      return StockAppAPI.getSimulationsTransactions(ids, pingTime)
+      return StockAppAPI.getClosedTrades(ids, pingTime)
         .then((data) => {
-          appendSimulationTransactions(data.simTransactions);
+          appendClosedTrades(data.transactions);
         })
         .catch(console.log);
     },
-    [appendSimulationTransactions],
+    [appendClosedTrades],
   );
 
   useEffect(() => {
-    currentSimulationsRef.current = currentSimulations;
-  }, [currentSimulations]);
+    currentRunsRef.current = currentRuns;
+  }, [currentRuns]);
 
-  const pingSimulations = () => {
-    const lastPing = simLastPingTime.current;
-    simLastPingTime.current = Date.now();
-    return getSimulationsTransactions(lastPing);
+  const refreshClosedTrades = () => {
+    const lastPing = lastTradePingTime.current;
+    lastTradePingTime.current = Date.now();
+    return getClosedTrades(lastPing);
   };
 
   useEffect(() => {
     StockAppAPI.getAllStrategyNames().then(setStrategyNameIdPairs);
     StockAppAPI.getAllStockGroupNames().then(setStockGroupNameIdPairs);
 
-    StockAppAPI.getCurrentRunningSimulations()
-      .then((simulations) => {
-        if (simulations.length > 0) setCurrentSimulations(simulations);
-        if (simulations.length > 0) {
-          const lastPing = simLastPingTime.current;
-          simLastPingTime.current = Date.now();
-          getSimulationsTransactions(lastPing, getIdArr(simulations));
+    StockAppAPI.getCurrentStrategyRuns()
+      .then((runs) => {
+        if (runs.length > 0) setCurrentRuns(runs);
+        if (runs.length > 0) {
+          const lastPing = lastTradePingTime.current;
+          lastTradePingTime.current = Date.now();
+          getClosedTrades(lastPing, getIdArr(runs));
         }
       })
       .catch((err) => console.log(err.response?.data?.message));
-  }, [getSimulationsTransactions]);
+  }, [getClosedTrades]);
 
   return (
     <div className="run-strategies-page">
-      <h2 className="section-header">Simulations</h2>
+      <h2 className="section-header">Strategy runs</h2>
 
       <div className="card">
         <div className="form-grid">
@@ -213,7 +212,7 @@ const RunStrategiesPage: React.FC = () => {
             suggestions={filteredNameIdPairs}
             placeholder="Strategy Name"
             value={strategyNames}
-            onChange={changeSimNames}
+            onChange={changeStrategyNames}
             className="w-full"
           />
           <AutoComplete
@@ -221,45 +220,45 @@ const RunStrategiesPage: React.FC = () => {
             completeMethod={searchGroups}
             suggestions={filteredGroupNameIdPairs}
             placeholder="Stock Group Name"
-            value={simulationGroup}
-            onChange={changeGroupName1}
+            value={selectedGroup}
+            onChange={changeGroupName}
             className="w-full"
           />
           <label className="notify-toggle">
             <input
               type="checkbox"
-              checked={notifyOnEntry}
-              onChange={toggleNotifyOnEntry}
+              checked={alertsEnabled}
+              onChange={toggleAlerts}
             />
-            <span>Notify</span>
+            <span>Send entry and exit alerts</span>
           </label>
-          {simulationError && <p className="error-text">{simulationError}</p>}
+          {runError && <p className="error-text">{runError}</p>}
           <Button
-            label="Run Simulation"
+            label="Start strategy runs"
             icon="pi pi-play"
             className="p-button-success"
-            onClick={runSimulations}
+            onClick={startStrategyRuns}
           />
         </div>
 
-        {currentSimulations.map((sim) => (
-          <SimulationTable
-            key={sim.id}
-            id={sim.id}
-            strategyName={sim.strategyName}
-            groupName={sim.groupName}
-            removeSimulation={removeSimulation}
-            transactions={simTransactions[sim.id]}
+        {currentRuns.map((run) => (
+          <StrategyRunTable
+            key={run.id}
+            id={run.id}
+            strategyName={run.strategyName}
+            groupName={run.groupName}
+            removeRun={removeRun}
+            transactions={closedTrades[run.id]}
           />
         ))}
       </div>
 
       <div className="actions">
         <Button
-          label="Ping Simulations"
+          label="Refresh closed trades"
           icon="pi pi-sync"
           className="p-button-secondary"
-          onClick={pingSimulations}
+          onClick={refreshClosedTrades}
         />
       </div>
 

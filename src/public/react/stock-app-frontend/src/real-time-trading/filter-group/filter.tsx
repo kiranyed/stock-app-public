@@ -23,6 +23,7 @@ const operatorOptions: IDropDownItem[] = [
   { label: "Less than", value: "<" },
   { label: "Less than or equal to", value: "<=" },
   { label: "Equal", value: "=" },
+  { label: "Equal (==)", value: "==" },
 ];
 
 interface IProps {

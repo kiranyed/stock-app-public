@@ -25,9 +25,13 @@ const list = (kind: TransactionKind, key: "simTransactions" | "transactions") =>
     }
   };
 
-/** GET /api/transaction/simulation?runId=1&runId=2&pingTime=0 → { simTransactions } */
+/** Legacy response shape retained for existing clients. */
 const getSimulationTransactions = list("simulation", "simTransactions");
 router.get("/simulation", getSimulationTransactions);
 
-export { getSimulationTransactions };
+/** GET /api/transaction/closed-trades?runId=1&runId=2&pingTime=0 → { transactions } */
+const getRunClosedTrades = list("simulation", "transactions");
+router.get("/closed-trades", getRunClosedTrades);
+
+export { getSimulationTransactions, getRunClosedTrades };
 export default router;
