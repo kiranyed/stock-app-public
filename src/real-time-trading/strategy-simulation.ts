@@ -4,6 +4,7 @@ import { IAction, IEnterAction, IStrategy } from "../types/strategy-types";
 import TransactionRepository from "../shared/services/repos/transaction-repository";
 import PaperPositionRepository, { IPaperPosition } from "../shared/services/repos/paper-position-repository";
 import { IStockData, ILiveStockScreenerJob } from "../types/data-processing-types";
+import { describeSymbols, isSymbol } from "../shared/symbols";
 import { AlertOutbox } from "../notify/alert-outbox";
 import { entryAlert, exitAlert } from "../notify/signal-alerts";
 import { marketData } from "../providers/market-data";
@@ -23,7 +24,7 @@ const sessionDate = (t: number) => {
 };
 
 /** Why a position closed, for its exit alert. */
-type CloseReason = "signal" | "session-end" | "missed-close" | "screener-removed";
+type CloseReason = "signal" | "session-end" | "missed-close" | "screener-removed" | "symbol-removed";
 
 /**
  * A live signal strategy: it trades on paper, keeps its open positions in `paper_position` so a
@@ -40,6 +41,11 @@ export class StrategySimulation
   private writes: Promise<unknown> = Promise.resolve();
   /** Restored positions whose screener was removed from the strategy: closed at the next bar. */
   private screenerRemoved = new Set<string>();
+  /**
+   * Symbols the run's group no longer has, which it only gets bars for to close its positions in
+   * them. The strategy itself never sees them, so it can't enter them again.
+   */
+  private symbolRemoved = new Set<string>();
   private screenerIds?: string[];
   /** The reason for the close in progress, when it isn't a signal or the session's end. */
   private closing?: CloseReason;
@@ -104,10 +110,32 @@ export class StrategySimulation
     if (rows.length) this.log(`restored open positions: ${rows.map((r) => r.symbol).join(", ")}`);
   }
 
+  /** See ILiveStockScreenerJob.closeOutsideGroup. Called after restorePositions. */
+  closeOutsideGroup(groupSymbols: readonly string[]): string[] {
+    const inGroup = new Set(groupSymbols);
+    const outside: string[] = [];
+    for (const [symbol, position] of Object.entries(this.positions)) {
+      if (inGroup.has(symbol)) continue;
+      if (!isSymbol(symbol)) {
+        // it can't be fetched, so it would never get the bar to close at
+        this.log(`dropped the open position in ${describeSymbols([symbol])}: removed from the group, and not a symbol that can be fetched`);
+        this.buyingPower += position.quantity * position.price;
+        delete this.positions[symbol];
+        this.screenerRemoved.delete(symbol);
+        this.persist(() => PaperPositionRepository.close(this.id, symbol));
+        continue;
+      }
+      this.symbolRemoved.add(symbol);
+      outside.push(symbol);
+    }
+    if (outside.length) this.log(`closing at the next bar, removed from the group: ${outside.join(", ")}`);
+    return outside;
+  }
+
   /**
    * Before the strategy's own logic: an intraday position from an earlier session (the server
    * was down, or the run paused, at that session's close) closes now, and so does a restored
-   * position whose screener was removed.
+   * position whose screener was removed, or whose symbol was removed from the group.
    */
   run(datetime: number, stockData: IStockData[]) {
     const intraday = this.getPeriod() < PeriodType.DAY;
@@ -115,7 +143,9 @@ export class StrategySimulation
     for (const data of stockData) {
       const position = this.positions[data.symbol];
       if (!position) continue;
-      const reason: CloseReason | undefined = this.screenerRemoved.has(data.symbol)
+      const reason: CloseReason | undefined = this.symbolRemoved.has(data.symbol)
+        ? "symbol-removed"
+        : this.screenerRemoved.has(data.symbol)
         ? "screener-removed"
         : intraday && sessionDate(position.enterTime) !== today
           ? "missed-close"
@@ -129,7 +159,7 @@ export class StrategySimulation
         this.closing = undefined;
       }
     }
-    super.run(datetime, stockData);
+    super.run(datetime, this.symbolRemoved.size ? stockData.filter((d) => !this.symbolRemoved.has(d.symbol)) : stockData);
   }
 
   protected buy(action: IEnterAction) {

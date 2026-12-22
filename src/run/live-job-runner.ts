@@ -89,6 +89,12 @@ export class LiveJobRunner {
     requireValidSymbols(stored);
     // warm-up and live quotes both use these symbols
     const group = { ...stored, symbols: usableSymbols(stored.symbols, `runs ${ids.join(", ")} on group ${stored.id}`) };
+    // restored positions in symbols the group no longer has still get bars, to be closed
+    const outside = new Map<ILiveStockScreenerJob, string[]>();
+    for (const job of jobs) {
+      const symbols = job.closeOutsideGroup?.(group.symbols) ?? [];
+      if (symbols.length) outside.set(job, symbols);
+    }
     ids.forEach((id) => this.loading.add(id));
     let warmed;
     let ended = new Set<number>();
@@ -105,10 +111,10 @@ export class LiveJobRunner {
     const paused = keep.filter((job) => pausedIds.has(job.getId()));
     if (!this.masterJob.isInitialized()) {
       this.masterJob = new LiveMasterJob([], group);
-      this.masterJob.addJobs(active, group, warmed, paused);
+      this.masterJob.addJobs(active, group, warmed, paused, outside);
       this.scheduler.scheduleStrategies(this.masterJob);
     } else {
-      this.masterJob.addJobs(active, group, warmed, paused);
+      this.masterJob.addJobs(active, group, warmed, paused, outside);
     }
   }
 

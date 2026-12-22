@@ -21,6 +21,28 @@ const quote = (t: number, symbol = "AAA"): IStockData => ({ symbol, price: 10, d
 describe("LiveMasterJob", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("feeds a job the symbols it holds outside the group, and no other job", () => {
+    const a = probe(PeriodType.MINUTE, 1);
+    const b = probe(PeriodType.MINUTE, 2);
+    const group = { id: 1, name: "", symbols: ["AAA"] };
+    const master = new LiveMasterJob([], group);
+    master.addJobs([a, b], group, undefined, [], new Map([[a, ["BBB"]]]));
+    expect([...master.symbolsFor(PeriodType.MINUTE)].sort()).toEqual(["AAA", "BBB"]);
+
+    const runA = vi.spyOn(a, "run");
+    const runB = vi.spyOn(b, "run");
+    const t = etTime("2025-06-23", "10:00");
+    const data = [quote(t, "AAA"), quote(t, "BBB")];
+    master.handleNewData(data);
+    master.finishJob(data);
+    expect(runA.mock.calls[0][1].map((d) => d.symbol)).toEqual(["AAA", "BBB"]);
+    expect(runB.mock.calls[0][1].map((d) => d.symbol)).toEqual(["AAA"]);
+
+    // ending the other job keeps the extra symbol for this one
+    master.end(2);
+    expect([...master.symbolsFor(PeriodType.MINUTE)].sort()).toEqual(["AAA", "BBB"]);
+  });
+
   it("pause, resume, end and endAll move jobs between lists", () => {
     const a = probe(PeriodType.MINUTE, 1);
     const b = probe(PeriodType.MINUTE, 2);

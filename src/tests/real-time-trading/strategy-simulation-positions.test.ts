@@ -203,6 +203,50 @@ describe("StrategySimulation paper positions", () => {
       expect(positionsOf(sim).AAPL).toBeDefined();
     });
 
+    describe("a position in a symbol removed from the group while the server was down", () => {
+      it("closes at the symbol's next bar, and the strategy never enters it again", async () => {
+        const sim = make(PeriodType.FIVE_MINUTES, always, never, { notifyOnEntry: true });
+        const restart = et("2026-11-23", "10:27");
+        sim.restorePositions([row(sim, { symbol: "TSLA" }), row(sim)], restart);
+        expect(sim.closeOutsideGroup(["AAPL", "MSFT"])).toEqual(["TSLA"]);
+
+        const t = et("2026-11-23", "10:30");
+        sim.setVars({ price: { AAPL: 101, MSFT: 50, TSLA: 90 } });
+        sim.run(t, [quote("AAPL", 101, t), quote("MSFT", 50, t), quote("TSLA", 90, t)]);
+        await sim.flushWrites();
+        expect(positionsOf(sim).TSLA).toBeUndefined();
+        expect(repo.close).toHaveBeenCalledWith(42, "TSLA");
+        expect(exitReasons()).toEqual([expect.stringContaining("the symbol was removed from the run's stock group")]);
+        // the in-group position stays, and the strategy (enter on any price) took MSFT but not TSLA
+        expect(positionsOf(sim).AAPL).toBeDefined();
+        expect(positionsOf(sim).MSFT).toBeDefined();
+
+        const later = t + 300_000;
+        sim.run(later, [quote("TSLA", 95, later)]);
+        await sim.flushWrites();
+        expect(positionsOf(sim).TSLA).toBeUndefined();
+        expect(repo.open.mock.calls.map(([p]) => p.symbol)).toEqual(["MSFT"]);
+      });
+
+      it("drops a position in a symbol that can't be fetched, giving back its buying power", async () => {
+        const sim = make(PeriodType.FIVE_MINUTES);
+        sim.restorePositions([row(sim, { symbol: "BAD SYM" })], et("2026-11-23", "10:27"));
+        expect((sim as unknown as { buyingPower: number }).buyingPower).toBe(13500);
+        expect(sim.closeOutsideGroup(["AAPL"])).toEqual([]);
+        await sim.flushWrites();
+        expect(positionsOf(sim)["BAD SYM"]).toBeUndefined();
+        expect((sim as unknown as { buyingPower: number }).buyingPower).toBe(15000);
+        expect(repo.close).toHaveBeenCalledWith(42, "BAD SYM");
+      });
+
+      it("changes nothing when every position is in the group", () => {
+        const sim = make(PeriodType.FIVE_MINUTES);
+        sim.restorePositions([row(sim)], et("2026-11-23", "10:27"));
+        expect(sim.closeOutsideGroup(["AAPL"])).toEqual([]);
+        expect(positionsOf(sim).AAPL).toBeDefined();
+      });
+    });
+
     it("finds a position's screener by id, not its place in the list, and follows its edited rules", () => {
       const withIds = (period: PeriodType, ...screeners: [string, object[], object[]][]) => {
         const sim = new StrategySimulation({

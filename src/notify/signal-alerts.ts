@@ -19,7 +19,7 @@ export interface IExitSignal extends ISignal {
    * Why it closed: an exit signal, the session's end, an earlier session's close missed while the
    * app was down (closed at this bar instead), or the screener that entered it was removed.
    */
-  reason: "signal" | "session-end" | "missed-close" | "screener-removed";
+  reason: "signal" | "session-end" | "missed-close" | "screener-removed" | "symbol-removed";
 }
 
 const when = (time: number) =>
@@ -45,6 +45,7 @@ const REASONS: Record<IExitSignal["reason"], string> = {
   "session-end": "closed at the end of the session",
   "missed-close": "closed now: the app was down or paused at the end of the session it was entered in",
   "screener-removed": "closed now: the screener that entered it was removed from the strategy",
+  "symbol-removed": "closed now: the symbol was removed from the run's stock group",
 };
 
 /** The alert for exiting a position, with its gain and why it closed. */

@@ -68,7 +68,7 @@ describe("LiveJobRunner", () => {
       expect(j.setId).toHaveBeenCalledWith(11);
       expect(HistoricalWarmupService.warm).toHaveBeenCalledWith([j], group);
       const master = masters[masters.length - 1];
-      expect(master.addJobs).toHaveBeenCalledWith([j], group, warmed, []);
+      expect(master.addJobs).toHaveBeenCalledWith([j], group, warmed, [], new Map());
       expect(scheduler.scheduleStrategies).toHaveBeenCalledWith(master);
     });
 
@@ -130,7 +130,17 @@ describe("LiveJobRunner", () => {
       await runner.restoreJobs([active, paused], group, new Set([22]));
 
       expect(RunRepository.createRuns).not.toHaveBeenCalled();
-      expect(masters[masters.length - 1].addJobs).toHaveBeenCalledWith([active], group, warmed, [paused]);
+      expect(masters[masters.length - 1].addJobs).toHaveBeenCalledWith([active], group, warmed, [paused], new Map());
+    });
+
+    it("asks each run for its positions outside the group, and hands those symbols to the master job", async () => {
+      const [holding, other] = [job(21, 2), job(22, 2)];
+      const asked = vi.fn(() => ["GONE"]);
+      Object.assign(holding, { closeOutsideGroup: asked });
+      await runner.restoreJobs([holding, other], group, new Set());
+
+      expect(asked).toHaveBeenCalledWith(group.symbols);
+      expect(masters[masters.length - 1].addJobs).toHaveBeenCalledWith([holding, other], group, warmed, [], new Map([[holding, ["GONE"]]]));
     });
   });
 });

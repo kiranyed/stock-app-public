@@ -33,15 +33,22 @@ export class LiveMasterJob extends MasterJob {
   /**
    * Start running `jobs` on `group`'s symbols, and hold `paused` until they're resumed.
    * Indicators they add start from `warmed` (an engine HistoricalWarmupService replayed
-   * history through); indicators already running live keep their state.
+   * history through); indicators already running live keep their state. A job in `outside`
+   * also gets bars for those symbols (its positions in symbols removed from the group).
    */
   addJobs(
     jobs: ILiveStockScreenerJob[],
     group: IStockGroup,
     warmed?: IndicatorEngine,
     paused: ILiveStockScreenerJob[] = [],
+    outside: ReadonlyMap<ILiveStockScreenerJob, string[]> = new Map(),
   ) {
-    const created = this.register([...jobs, ...paused], group.symbols);
+    const all = [...jobs, ...paused];
+    const created = this.register(all.filter((job) => !outside.has(job)), group.symbols);
+    for (const job of all) {
+      const extra = outside.get(job);
+      if (extra) for (const indicator of this.register([job], [...group.symbols, ...extra])) created.add(indicator);
+    }
     if (warmed) this.engine.copyStateFrom(warmed, created);
     this.jobs.push(...jobs);
     this.pausedJobs.push(...paused);

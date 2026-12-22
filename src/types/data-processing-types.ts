@@ -53,6 +53,12 @@ export interface IStockScreenerJob extends IJob {
 export interface ILiveStockScreenerJob extends IStockScreenerJob {
   getId(): number;
   setId(id: number): void;
+  /**
+   * When a run is loaded: its open positions in symbols `groupSymbols` doesn't have (they were
+   * removed from the group while the server was down). Returns the symbols the run must still get
+   * bars for, to close those positions; a job without positions returns none.
+   */
+  closeOutsideGroup?(groupSymbols: readonly string[]): string[];
 }
 
 export interface IBackTestScreenerJob extends IStockScreenerJob {

@@ -52,7 +52,7 @@ describe("LiveJobRunner with stored symbols that fail the check", () => {
 
     expect(HistoricalWarmupService.warm).toHaveBeenCalledWith([j], clean);
     expect(LiveMasterJob).toHaveBeenLastCalledWith([], clean);
-    expect(addJobs).toHaveBeenCalledWith([j], clean, warmed, []);
+    expect(addJobs).toHaveBeenCalledWith([j], clean, warmed, [], new Map());
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith(
       '[symbols] runs 11 on group 4: skipping 2 symbols that aren\'t valid ("../../v3/x", "BRK/B"). Edit the group to fix them.',

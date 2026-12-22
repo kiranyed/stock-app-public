@@ -470,7 +470,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      - An API or MCP tool listing a run's open positions.
      - Per-run limits on how many positions alert.
      - The settings page doesn't show `ALERT_DIGEST_MS` yet.
-     - A position in a symbol later removed from the run's group isn't closed. Its run never gets a bar for it.
+     - ~~A position in a symbol later removed from the run's group isn't closed~~: fixed (December 22, 2026, see the future list).
    - **Found on the way: daily candles from Schwab.** Schwab stamps past daily candles at midnight Central but the current day's at midnight Eastern, and the step 4 normalizer rejected that. Once a day's candle existed, warm-up failed, so DAY runs couldn't start or reload until the next morning. Fixed in `dailyCandleTime`.
 8. **Split into two apps** (see §4). Choose the license first, then publish the reviewed public code as a **new repository with a fresh first commit**. This repo's history isn't rewritten.
    - **Trading removed from the public app: done.**
@@ -693,7 +693,11 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
 ### Future functionality (not scheduled)
 - **List a run's open positions:** an API route and an MCP tool, from `paper_position`.
 - **A per-run limit on how many positions send alerts,** so a busy strategy on a large group can't flood the alert channels.
-- **Close a position whose symbol was later removed from the run's group.** Today the run never gets another bar for it, so it's never closed.
+- ~~**Close a position whose symbol was later removed from the run's group.**~~ **Done (December 22, 2026).**
+  - **How it happened:** a run's symbols are fixed when it loads, and a restart reads the group again. A position in a symbol removed meanwhile never got another bar, so it never closed.
+  - **Now:** at load, `StrategySimulation.closeOutsideGroup` finds such positions. That run alone keeps getting bars for those symbols, and each position closes at its next bar with the reason `symbol-removed`, which shows in the exit alert. The strategy never sees those symbols, so it can't enter them again.
+  - A symbol that fails `isSymbol` can't be fetched, so its position is dropped with a log line, and its buying power is given back.
+  - An edit to a group while its runs are live still reaches them only at the next restart.
 - **Edit and delete strategies over MCP.**
 - **Settings page:**
   - Let settings be changed from the page. Today each one is an environment variable, so a change means editing `.env` and restarting.
