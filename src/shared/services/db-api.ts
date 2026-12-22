@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 type SqlRow<T> = T[];
 /* this connects to and makes transactions with the mySQL DB */
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 export class DatabaseAPI {
   private static pool: mysql.Pool | null = null;
@@ -38,7 +38,7 @@ export class DatabaseAPI {
     if (this.pool) return Promise.resolve();
     if (this.poolPromise) return this.poolPromise;
 
-    dotenv.config();
+    dotenv.config({ quiet: true });
     const { DB_HOST, DB_USER, DB_PASSWORD, DB_SCHEMA_NAME, DB_POOL_SIZE } = process.env;
     const pool = mysql.createPool({
       host: DB_HOST ?? "",

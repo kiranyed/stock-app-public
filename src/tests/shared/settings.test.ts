@@ -16,6 +16,7 @@ const NAMES = [
   "SCHWAB_TOKEN_PORT",
   "MCP_HTTP",
   "MCP_PORT",
+  "LOG_FORMAT",
 ];
 const saved: Record<string, string | undefined> = {};
 
@@ -147,6 +148,19 @@ describe("settings", () => {
     expect(settings().mcpPort).toBe(0);
     process.env.MCP_PORT = "65536";
     expect(() => settings()).toThrow("MCP_PORT must be at most 65535");
+  });
+
+  it("logs text self-hosted and JSON hosted, overridable either way", () => {
+    expect(settings().logFormat).toBe("text");
+    process.env.LOG_FORMAT = " JSON ";
+    expect(settings().logFormat).toBe("json");
+    process.env.DEPLOYMENT = "hosted";
+    delete process.env.LOG_FORMAT;
+    expect(settings().logFormat).toBe("json");
+    process.env.LOG_FORMAT = "text";
+    expect(settings().logFormat).toBe("text");
+    process.env.LOG_FORMAT = "pretty";
+    expect(() => settings()).toThrow('LOG_FORMAT must be text or json; got "pretty"');
   });
 
   it("allows no CORS origins by default, in either profile", () => {

@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import Error401 from "../errors/error-401";
 import dotenv from "dotenv";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;

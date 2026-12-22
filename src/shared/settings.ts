@@ -1,5 +1,6 @@
 import { isIP } from "net";
 import os from "os";
+import { LOG_FORMATS, LogFormat } from "./logger";
 
 /**
  * Settings that differ between a self-hosted copy and the hosted site. `DEPLOYMENT` only picks
@@ -75,6 +76,11 @@ export interface ISettings {
   mcpHttp: boolean;
   /** Loopback-only port for the MCP endpoint (`MCP_PORT`), 3003 by default. */
   mcpPort: number;
+  /**
+   * How log lines are written (`LOG_FORMAT`): `text` for a terminal, or `json`, one object per
+   * line for a host that collects them. Text self-hosted, JSON hosted. See logger.ts.
+   */
+  logFormat: LogFormat;
 }
 
 const MINUTE = 60_000;
@@ -97,6 +103,7 @@ const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
     alertDigestMs: 5 * MINUTE,
     schwabTokenRoute: true,
     mcpHttp: true,
+    logFormat: "text",
     // the operator's own account, and nobody else's
     signUp: "first-user",
     listenHost: "localhost",
@@ -113,6 +120,7 @@ const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
     schwabTokenRoute: false,
     // the MCP server acts for the install's one user; a shared server has many
     mcpHttp: false,
+    logFormat: "json",
     // Reachable from the internet, with no email verification yet: "open" would let anyone in,
     // and "first-user" would hand a fresh deploy to whoever finds it first. The operator sets
     // SIGN_UP=first-user to create their own account, then takes it out again.
@@ -170,6 +178,14 @@ const origins = (name: string) =>
       }
       return origin;
     });
+
+const logFormat = (name: string, fallback: LogFormat): LogFormat => {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (raw === undefined || raw === "") return fallback;
+  const value = LOG_FORMATS.find((f) => f === raw);
+  if (!value) throw new Error(`${name} must be text or json; got "${process.env[name]}"`);
+  return value;
+};
 
 const signUpMode = (name: string, fallback: SignUp): SignUp => {
   const raw = process.env[name]?.trim().toLowerCase();
@@ -255,6 +271,7 @@ export const settings = (): ISettings => {
     schwabTokenPort: wholeNumber("SCHWAB_TOKEN_PORT", 3002, 65535),
     mcpHttp: flag("MCP_HTTP", defaults.mcpHttp),
     mcpPort: wholeNumber("MCP_PORT", 3003, 65535),
+    logFormat: logFormat("LOG_FORMAT", defaults.logFormat),
   };
   checkPorts(resolved);
   return resolved;

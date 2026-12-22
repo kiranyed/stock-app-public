@@ -127,10 +127,7 @@ export class LiveMasterJob extends MasterJob {
   pause(id: number) {
     for (let i = 0; i < this.jobs.length; i++) {
       if (id === this.jobs[i].getId()) {
-        TradeLogger.logToStrategy(
-          `paused run id ${this.jobs[i].getId()}`,
-          `job id: ${this.jobs[i].getId().toString()}`,
-        );
+        TradeLogger.logRun(id, "paused");
         this.pausedJobs.push(this.jobs.splice(i, 1)[0]);
         return;
       }
@@ -140,7 +137,7 @@ export class LiveMasterJob extends MasterJob {
   resume(id: number) {
     for (let i = 0; i < this.pausedJobs.length; i++) {
       if (id === this.pausedJobs[i].getId()) {
-        TradeLogger.log(`resumed run id ${id}`);
+        TradeLogger.logRun(id, "resumed");
         this.jobs.push(this.pausedJobs.splice(i, 1)[0]);
         return;
       }
@@ -151,8 +148,7 @@ export class LiveMasterJob extends MasterJob {
     for (let i = 0; i < this.jobs.length; i++) {
       const run = this.jobs[i];
       if (run.getId() === id) {
-        TradeLogger.log(`ended run id ${id}`);
-        TradeLogger.renameStrategyLog(`Run${run.getId()}`);
+        TradeLogger.logRun(id, "ended");
         this.jobs.splice(i, 1);
         this.unregister([run]);
         return;
@@ -162,8 +158,7 @@ export class LiveMasterJob extends MasterJob {
     for (let i = 0; i < this.pausedJobs.length; i++) {
       const run = this.pausedJobs[i];
       if (run.getId() === id) {
-        TradeLogger.log(`ended run id ${id}`);
-        TradeLogger.renameStrategyLog(`Run${run.getId()}`);
+        TradeLogger.logRun(id, "ended");
         this.pausedJobs.splice(i, 1);
         this.unregister([run]);
         return;
@@ -173,9 +168,6 @@ export class LiveMasterJob extends MasterJob {
 
   endAll() {
     const allStrats = [...this.jobs, ...this.pausedJobs];
-    allStrats.forEach((run) => {
-      TradeLogger.renameStrategyLog(`Run${run.getId()}`);
-    });
     TradeLogger.log(`ended all strategies`);
 
     this.jobs = [];

@@ -64,7 +64,7 @@ describe("StrategyRun", () => {
     };
     strategyRun = new StrategySimulation(mockStrategy);
     TransactionRepository.recordTransactionSim = vi.fn();
-    TradeLogger.logToStrategy = vi.fn();
+    TradeLogger.logRun = vi.fn();
   });
 
   describe("constructor", () => {

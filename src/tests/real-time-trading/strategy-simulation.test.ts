@@ -76,10 +76,7 @@ describe("StrategySimulation", () => {
       //const action: IAction = {  symbol: 'AAPL', price: 150 , orderType: 'BUY', time: 1 };
       strategySimulation.log("test");
 
-      expect(TradeLogger.logToStrategy).toHaveBeenCalledWith(
-        "test",
-        "Run0",
-      );
+      expect(TradeLogger.logRun).toHaveBeenCalledWith(0, "test");
     });
 
     it("should not send notifications by default on buy", async () => {

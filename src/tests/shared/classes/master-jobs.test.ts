@@ -35,7 +35,7 @@ describe("LiveMasterJob", () => {
     expect(master.jobs).toEqual([a]);
     expect(master.periods()).toEqual([PeriodType.MINUTE]);
     master.endAll();
-    expect(TradeLogger.renameStrategyLog).toHaveBeenCalledWith("Run1");
+    expect(TradeLogger.log).toHaveBeenCalledWith("ended all strategies");
     expect(master.jobs).toEqual([]);
     expect(master.pausedJobs).toEqual([]);
     expect(master.periods()).toEqual([]);

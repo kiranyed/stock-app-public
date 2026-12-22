@@ -8,7 +8,8 @@ import { BackTestPool } from "../run/back-test-pool";
 import { AlertOutbox } from "../notify/alert-outbox";
 import { settings } from "../shared/settings";
 import { redactError } from "../shared/upstream-error";
-dotenv.config();
+import { installLogging } from "../shared/logger";
+dotenv.config({ quiet: true });
 
 const server = new AppServer();
 
@@ -16,7 +17,8 @@ const server = new AppServer();
 const boot = async () => {
   const bootTime = Date.now();
   // first, so a bad PORT or LISTEN_HOST stops startup before anything else runs
-  const { port, listen, schwabTokenPort } = settings();
+  const { port, listen, schwabTokenPort, logFormat } = settings();
+  installLogging(logFormat);
   await DatabaseAPI.createConnection();
   await SchwabAuth.initialize();
   BackTestPool.start();

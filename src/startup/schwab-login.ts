@@ -13,7 +13,7 @@ import { DatabaseAPI } from "../shared/services/db-api";
 import { SchwabAuth } from "../providers/schwab/schwab-auth";
 import { redactError } from "../shared/upstream-error";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const main = async () => {
   await DatabaseAPI.createConnection();

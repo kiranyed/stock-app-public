@@ -52,7 +52,6 @@ export class StrategySimulation
 
   setId(id: number) {
     this.id = id;
-    TradeLogger.initializeStrategyLog(`Run${id}`);
   }
 
   getId() {
@@ -193,7 +192,7 @@ export class StrategySimulation
   }
 
   log(text: string) {
-    TradeLogger.logToStrategy(text, `Run${this.getId()}`);
+    TradeLogger.logRun(this.getId(), text);
   }
 
   private opened(action: IEnterAction) {

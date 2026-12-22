@@ -7,7 +7,7 @@ import Error400 from "../../errors/error-400";
 import { AlertOutbox } from "../../notify/alert-outbox";
 import { fromAxios, rememberSecrets } from "../../shared/upstream-error";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const AUTHORIZE_URL = "https://api.schwabapi.com/v1/oauth/authorize";
 const TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token";

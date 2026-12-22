@@ -22,7 +22,7 @@ The overall order lives in REFACTOR.md §6. Most of this file is its step 6.
 | 2.5 Scheduler errors | **now** | needed |
 | 2.6 Overlapping ticks | **now** | needed |
 | 2.7 Reloading runs at startup | **now** | needed |
-| 2.8 Structured logging | **later** | needed |
+| 2.8 Structured logging | done | done (JSON by default) |
 
 REFACTOR.md already covers the engine side, so this file leaves these out:
 - Per-job symbol scoping (Phase 1 item 10).
@@ -162,7 +162,7 @@ REFACTOR.md covers rebuilding indicator state through warmup. This is the step b
 
 **Fix:** log structured JSON to stdout and let the host collect it. Anything users should see, such as a strategy's signal history, belongs in the database.
 
-**Status:** not done (**later**).
+**Status:** done (December 22, 2026). `LOG_FORMAT=text|json` (text self-hosted, JSON hosted). In JSON mode each process (the web server, the MCP server, each back-test worker) turns `console.*` into one JSON object per line, with `time`, `level`, `component` from the `[tag]`, `msg`, an `error` with its stack, and the caller's fields. `TradeLogger` no longer writes files: a run's lines carry its `runId`. Signal history users see was already in the database (transactions, paper positions, the alert outbox).
 
 ---
 

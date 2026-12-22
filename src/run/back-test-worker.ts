@@ -3,6 +3,11 @@
 import { parentPort } from "worker_threads";
 import { SchwabAuth } from "../providers/schwab/schwab-auth";
 import { FromWorker, ToWorker, fromWire, runBackTestTask, toWire } from "./back-test-task";
+import { installLogging } from "../shared/logger";
+import { settings } from "../shared/settings";
+
+// a worker has its own console; the pool already checked the settings, so this can't throw
+installLogging(settings().logFormat);
 
 if (!parentPort) throw new Error("back-test-worker must run as a worker thread");
 const port = parentPort;

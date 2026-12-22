@@ -695,6 +695,10 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
 - **A per-run limit on how many positions send alerts,** so a busy strategy on a large group can't flood the alert channels.
 - **Close a position whose symbol was later removed from the run's group.** Today the run never gets another bar for it, so it's never closed.
 - **Edit and delete strategies over MCP.**
+- **Settings page:**
+  - Let settings be changed from the page. Today each one is an environment variable, so a change means editing `.env` and restarting.
+  - Show `ALERT_DIGEST_MS`, so a delayed alert in a digest doesn't look like a bug.
+  - Show what the data provider supports: its bar periods, real-time or delayed, and whether prices may appear in alerts.
 
 Steps 3 and 6 are the big ones. Steps 4, 7 and 9 can overlap with them. Steps 1 and 5 are small but easy to regret skipping: step 1 keeps personal trading running, and step 5 gives numbers that can't be recreated after the fixes.
 

@@ -120,6 +120,15 @@ Back tests, analyses and variable checks run on worker threads, so a long one do
 - `BACKTEST_MAX_WAIT_MS`: a back test still waiting for a worker after this long is dropped with a 503. The default is 5 minutes; `0` means no limit.
 - `DEPLOYMENT`: `self-hosted` (the default) or `hosted`. It only changes defaults: the hosted profile allows 2 back tests per user, stops them after 5 minutes, lets 50 wait for at most 1 minute, turns off `/schwab-token` (see "Schwab sign-in" above), closes sign-up and listens on every interface (see "Running the server").
 
+## Logs
+
+The app logs to stdout (debug and info) and stderr (warnings and errors). Nothing is written to files; a live run's entries, exits, pauses and ends are log lines tagged with its run id.
+
+- `LOG_FORMAT`: `text` or `json`. Text, the default for a self-hosted copy, is for reading in a terminal. JSON, the default for `DEPLOYMENT=hosted`, writes one object per line for a host that collects logs (Docker, a log service): `time`, `level`, `component` (the `[tag]` a line starts with, such as `scheduler` or `run`), `msg`, an `error` with its stack when there is one, and fields such as `runId`.
+- `DEBUG=true` adds the engine's debug lines.
+
+Older versions wrote each run's lines to `outputFolder/`. Nothing reads those files, and they can be deleted.
+
 ## Browser access (CORS)
 
 The frontend doesn't need CORS: in production the app serves it from its own origin, and in development the webpack dev server (port 3000) proxies the API calls to port 3001, so the browser sees one origin. So by default the API sends no CORS headers, and a page on another site can't read its answers.
