@@ -80,7 +80,9 @@ describe("SchwabAuth.parseCode", () => {
 });
 
 describe("SchwabAuth sign-in", () => {
-  it("builds the authorize URL from the app key and callback", () => {
+  // Schwab's login page fails ("login failed") with the callback escaped (https%3A%2F%2F…), so it's sent as is
+  it("builds the authorize URL from the app key and callback, with the callback unescaped", () => {
+    expect(SchwabAuth.authorizeUrl()).toBe("https://api.schwabapi.com/v1/oauth/authorize?client_id=app-key&redirect_uri=https://127.0.0.1");
     const url = new URL(SchwabAuth.authorizeUrl());
     expect(url.origin + url.pathname).toBe("https://api.schwabapi.com/v1/oauth/authorize");
     expect(url.searchParams.get("client_id")).toBe("app-key");

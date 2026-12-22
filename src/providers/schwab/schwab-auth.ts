@@ -88,10 +88,10 @@ export class SchwabAuth {
     this.delegate = source;
   }
 
+  /** Schwab's login page. The callback goes in as written: escaped (https%3A%2F%2F…), the login fails. */
   static authorizeUrl(): string {
     const { appKey, redirectUri } = config();
-    const query = new URLSearchParams({ client_id: appKey, redirect_uri: redirectUri });
-    return `${AUTHORIZE_URL}?${query.toString()}`;
+    return `${AUTHORIZE_URL}?client_id=${encodeURIComponent(appKey)}&redirect_uri=${encodeURI(redirectUri)}`;
   }
 
   /** The authorization code from a pasted redirect URL, or a bare code. */
