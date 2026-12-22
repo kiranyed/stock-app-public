@@ -177,7 +177,8 @@ Steps:
    - Every param that doesn't is removed from the key or made to work: MACD crossover `level`, RSI divergence `lookback`.
 
    This step also lands the naming fixes deferred from Phase 1. The MACD crossover key drops `level`, which turns its golden tests green together with Phase 1 items 3 and 4. The Bollinger key carries period, multiplier and band. The UI's `bollingerBands`, `macdSignalLine`, `vwap` and `volumeSma` get keys with their periods (golden #6). That also means adding the missing period inputs in the frontend's `filter-util.tsx`.
-   - **Before changing the key format, check whether key strings are stored anywhere.** Strategies are stored as filter JSON (typed params), so they should be safe. Not yet checked: run logs, analysis output and `src/tests/expected-test-results`.
+   - ~~**Before changing the key format, check whether key strings are stored anywhere.**~~ Strategies are stored as filter JSON (typed params), so they should be safe. Not yet checked: run logs, analysis output and `src/tests/expected-test-results`.
+     - **Done (December 2026).** The engine rewrite changed the key format, and the expected back-test results were regenerated and reviewed then. Run logs are no longer files, and nothing reads them back (structured logging). No further key format change is planned.
 
 After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type. `filterVars` keeps the same string keys throughout, so dedup and lookups don't change.
 
