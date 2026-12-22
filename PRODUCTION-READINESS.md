@@ -32,7 +32,7 @@ REFACTOR.md already covers the engine side, so this file leaves these out:
 - The repo split and the `MarketDataProvider` / `Broker` interfaces (§4, Phases 3 and 4).
 - Rebuilding indicator state on restart through warmup (§4).
 
-Everything below is outside the engine: the HTTP layer, the database layer, alert delivery, the scheduler and hosting. I found these by reading the code. **I didn't run anything.**
+Everything below is outside the engine: the HTTP layer, the database layer, alert delivery, the scheduler and hosting. I found these by reading the code, without running anything. The **Status** lines were added later, as each fix landed with its tests.
 
 ---
 
@@ -66,13 +66,15 @@ Routes that act on them never check the caller:
 The live runner also needs this check. `LiveJobRunner.pauseStrategy`, `resumeStrategy` and `endStrategy` act on the in-memory job by id alone. Check ownership in the route before calling them.
 
 ### 1.3 Every alert goes to one address
-[entry-notification-service.ts](src/shared/services/entry-notification-service.ts#L33) reads the recipient from the `NOTIFY_EMAIL_TO` and `NOTIFY_SMS_TO` env vars. Every user's signals would go to you.
+The notifiers ([mailgun-notifier.ts](src/notify/mailgun-notifier.ts) and the SMS one) read the recipient from the `NOTIFY_EMAIL_TO` and `NOTIFY_SMS_TO` env vars. Every user's signals would go to you.
 
 **Fix:**
 - Store each user's email address, and phone number if SMS stays, along with their notification settings.
 - Pass the recipient in from the strategy's owner.
 - Add an unsubscribe link and handle bounces and complaints from Mailgun's webhooks. Without those, Mailgun will throttle or suspend the sending domain once volume grows.
 - Verify email addresses at signup, so alerts aren't sent to addresses nobody owns.
+
+**Status:** enough for self-hosted, not done for hosted. A self-hosted copy has one user, so the install's own `NOTIFY_EMAIL_TO` and `NOTIFY_SMS_TO` are that user's. Each `alert_outbox` row already records the user it's for (§2.4). Per-user addresses, unsubscribe links, bounce handling and verification wait for the hosted version (REFACTOR.md step 12).
 
 ### 1.4 Market data licensing
 **Outcome:** this research decided the product shape. The app is self-hosted first, with each developer using their own data access. A hosted version waits for a commercial end-of-day data license and offers daily strategies only. The findings are kept here as the record of why.
@@ -103,12 +105,14 @@ Options, cheapest first:
 **Status:** done, keeping the request/response API (a job API can come with the step 9 UI work or the MCP server's background back tests). `BackTestPool` runs back tests, analyses and variable checks on worker threads (`BACKTEST_WORKERS`, default cores − 1, at most 4), with a per-user limit (`BACKTEST_MAX_PER_USER`, 429 past it; off when self-hosted, 2 when hosted) and a timeout (`BACKTEST_TIMEOUT_MS`). Load test at 10 medium users: the probe answered all 246 requests with a p95 of 4 ms (765 ms before step 6), and 134 back tests completed (99 before). See LOAD-TEST.md. Still on the main thread: the warm-up when a live run starts (`HistoricalWarmupService`).
 
 ### 2.2 Candle fetches have no cache or concurrency limit
-`getHistoryPolygon` ([back-test-helper.ts:386](src/back-testing/back-test-helper.ts#L386)) starts one request per symbol, all at once, with `Promise.all`. Every back test fetches its candles again, even when another user just fetched the same symbols and dates.
+Massive's `getCandles` ([massive-market-data.ts](src/providers/massive/massive-market-data.ts)) starts one request per symbol, all at once, with `Promise.all`. Schwab's ([schwab-market-data.ts](src/providers/schwab/schwab-market-data.ts)) sends them in batches with a pause between. Every back test fetches its candles again, even when another user just fetched the same symbols and dates.
 
 **Fix:**
 - Store candles keyed by symbol, period and date, in MySQL or on disk.
 - Fetch only the missing ranges.
-- Put a concurrency limit on outbound requests, so a large group doesn't hit Polygon's rate limit or hold every response in memory at once.
+- Put a concurrency limit on outbound requests, so a large group doesn't hit Massive's rate limit or hold every response in memory at once.
+
+**Status:** not done. No candle cache; only Schwab's requests are limited, by batching.
 
 ### 2.3 One database connection for everything
 `DatabaseAPI` holds a single `mysql.Connection` ([db-api.ts:12](src/shared/services/db-api.ts#L12)), so every query from every request runs one after another.
@@ -135,7 +139,7 @@ In [strategy-scheduler.ts:135](src/run/strategy-scheduler.ts#L135), any error th
 - Catch errors around each strategy's evaluation, so one strategy's failure doesn't skip the rest.
 - Alert yourself when ticks fail several times in a row.
 
-**Status:** done. The scheduler logs a failed tick and keeps going, and retries a failed or "closed" market-open check the next minute. It logs an error after 5 failed ticks in a row (emailing it waits for §2.4). A due period with no quotes counts as a failure, and Schwab quotes throw when every batch fails. Each strategy's run is wrapped, so one failure doesn't skip the rest. Market-data reads time out after 30 s. See REFACTOR.md step 6, "Scheduler".
+**Status:** done. The scheduler logs a failed tick and keeps going, and retries a failed or "closed" market-open check the next minute. After 5 failed ticks in a row it logs an error and sends a system alert through the outbox (§2.4), and another when ticks recover. A due period with no quotes counts as a failure, and Schwab quotes throw when every batch fails. Each strategy's run is wrapped, so one failure doesn't skip the rest. Market-data reads time out after 30 s. See REFACTOR.md step 6, "Scheduler".
 
 ### 2.6 Minute ticks can overlap
 The minute `setInterval` doesn't check whether the previous `job.run()` finished. As users add symbols, fetching quotes in batches of 195 with a pause between batches takes longer. Once a run takes more than a minute, two runs change the same shared memories and vars at once.
@@ -151,12 +155,14 @@ REFACTOR.md covers rebuilding indicator state through warmup. This is the step b
 
 **Fix:** at startup, load every `active` and `paused` run from the database, rebuild its strategy, warm it up and schedule it. Paper positions for exit signals, from REFACTOR.md §4, need to be stored in the database for this to work, or exits are lost on restart.
 
-**Status:** done for simulations, except open positions. Simulations reload at startup; real-money runs and runs nobody owns are ended (a real run can't safely resume, see REFACTOR.md step 6); runs that fail to load show `loaded: false`. A simulation's open positions are still lost on restart until paper positions are stored (REFACTOR.md Phase 4).
+**Status:** done. Simulations reload at startup with the open paper positions they held, which are stored in `paper_position` (REFACTOR.md step 7). An intraday position from an earlier session closes at the next bar. Real-money runs left in an old database, and runs nobody owns, are ended (a real run can't safely resume, see REFACTOR.md step 6). Runs that fail to load show `loaded: false` and can only be ended.
 
 ### 2.8 Logs are local files
 `TradeLogger` ([trade-logger.ts](src/shared/utilities/trade-logger.ts)) appends to a file per run in `outputFolder` on local disk. It calls `writeFile` twice per line, once to create the file and once to append. Files grow without limit and are lost on container hosting, where the filesystem resets on deploy.
 
 **Fix:** log structured JSON to stdout and let the host collect it. Anything users should see, such as a strategy's signal history, belongs in the database.
+
+**Status:** not done (**later**).
 
 ---
 

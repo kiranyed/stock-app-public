@@ -389,11 +389,11 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
        - Checked end to end against MySQL with a fake Mailgun server: an alert sent at once, a 500 scheduled a retry 30 s later, and the retry was marked sent.
        - An agent review found the issues fixed above: unbounded resends when the status write failed, a bad Twilio SID turning off email too, the send timeout racing the providers' own, a wake that could be dropped at the end of a pass, `stop()` not stopping a backlog, and a dedup key that dropped a second entry in the same bar (it now includes the order type).
        - Not done:
-         - Throttling and digests for busy 1-minute strategies (step 7, with exit alerts).
+         - ~~Throttling and digests for busy 1-minute strategies~~: done in step 7 (`ALERT_DIGEST_MS`).
          - An alert history page or API (step 9 or the MCP server).
          - Per-user recipients, unsubscribe links and bounce handling for the hosted profile (PRODUCTION-READINESS.md §1.3).
          - SMTP as an alternative to Mailgun.
-         - The position risk monitor still sends its own texts; it's trading code and leaves in step 7.
+         - ~~The position risk monitor still sends its own texts~~: it moved to the private app with the rest of the trading code (step 8).
      - **Leftovers (Lane B, done in parallel with step 7):**
        - **Background work after an integration test: done.**
          - Once a suite has opened a transaction, `DatabaseAPI` refuses queries outside it: after the rollback, after the close, and even after a reopen.
@@ -466,7 +466,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      
      The last fix is in `StrategyRun`, shared with back tests: one entry per symbol per bar, holding the last signal as before. The back-test integration fixtures don't change. Trading routes were also registered before the server listened; those routes are gone since step 8.
    - **Not done in step 7:**
-     - Renaming `StrategySimulation` and the "simulation" routes and columns to signal strategies. Left for the frontend rename (step 9), so the API and UI change together.
+     - ~~Renaming the "simulation" routes to strategy runs~~: done in step 9; the old routes still answer. `StrategySimulation` and the database columns keep their names.
      - An API or MCP tool listing a run's open positions.
      - Per-run limits on how many positions alert.
      - The settings page doesn't show `ALERT_DIGEST_MS` yet.
