@@ -9,6 +9,7 @@
     "schwab-login": "ts-node src/startup/schwab-login.ts",
     "mcp": "ts-node src/mcp/main.ts",
     "test": "tsc --noEmit -p . && vitest run && TZ=UTC vitest run src/tests/back-test/back-test-helper.characterization.test.ts",
+    "test:integration": "INTEGRATION=1 vitest run src/tests/integration",
     "build": "sh ./util/buildForProd.sh",
     "lint": "eslint . --ext .ts",
     "liquibase-update": "ts-node db/liquibase.ts update",

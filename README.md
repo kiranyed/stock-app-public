@@ -5,6 +5,8 @@ For a containerized self-hosted install, see [DOCKER.md](DOCKER.md).
 
 
 node 20.19 or later (the tests use Vitest 4, whose Vite 8 needs `^20.19.0 || >=22.12.0`)
+
+`npm test` runs the unit tests, which need no database or market data. `npm run test:integration` runs the integration suites in `src/tests/integration/`, against the MySQL schema in `.env` (`DB_*`) and, for some of them, Schwab or Massive market data.
 npm 10
 mysql 8.0.19
 
