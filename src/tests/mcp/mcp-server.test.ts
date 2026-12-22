@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import Error400 from "../../errors/error-400";
 import Error404 from "../../errors/error-404";
 import Error409 from "../../errors/error-409";
 import { createMcpServer, IMcpServerOptions, VARIABLES_URI } from "../../mcp/mcp-server";
@@ -14,7 +15,7 @@ import type { Mocked } from "vitest";
 // Factories, not automocks: an automock loads the real module and everything it imports
 // (database, providers, workers).
 vi.mock("../../services/group-service", () => ({ GroupService: { list: vi.fn() } }));
-vi.mock("../../services/strategy-service", () => ({ StrategyService: { list: vi.fn() } }));
+vi.mock("../../services/strategy-service", () => ({ StrategyService: { list: vi.fn(), create: vi.fn() } }));
 vi.mock("../../services/run-service", () => ({
   RunService: {
     listCurrent: vi.fn(),
@@ -76,10 +77,11 @@ describe("MCP server", () => {
         "list_back_test_jobs",
       ]),
     );
-    for (const name of names.filter((n) => n !== "start_back_test")) {
+    const writes = ["start_back_test", "create_strategy"];
+    for (const name of names.filter((n) => !writes.includes(n))) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
     }
-    expect(tools.find((t) => t.name === "start_back_test")?.annotations?.readOnlyHint).toBe(false);
+    for (const name of writes) expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(false);
   });
 
   it("list_groups returns the user's groups", async () => {
@@ -181,6 +183,27 @@ describe("MCP server", () => {
     backTestJobs.list.mockReturnValue([]);
     expect(json(await call("list_back_test_jobs"))).toEqual([]);
     expect(backTestJobs.list).toHaveBeenCalledWith(USER);
+  });
+
+  it("create_strategy saves the strategy for the user, with an empty description by default", async () => {
+    strategies.create.mockResolvedValue({ id: 21 });
+    const screeners = [{ buySellFilters: { enter: { filters: [], connectors: [] }, exit: { filters: [], connectors: [] } } }];
+    const result = await call("create_strategy", { name: "Dip", period: 5, screeners });
+    expect(strategies.create).toHaveBeenCalledWith(USER, { name: "Dip", description: "", period: 5, screeners });
+    expect(json(result)).toEqual({ id: 21 });
+    expect((await client.listTools()).tools.find((t) => t.name === "create_strategy")?.annotations?.readOnlyHint).toBe(false);
+  });
+
+  it("create_strategy passes validation errors through, and needs a name, a period and a screener", async () => {
+    strategies.create.mockRejectedValue(new Error400("screeners[0].buySellFilters.enter.filters[0].operator: operator must be one of = == != > >= < <="));
+    const result = await call("create_strategy", { name: "Dip", period: 5, screeners: [{}] });
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("screeners[0]") }] });
+
+    strategies.create.mockClear();
+    expect((await call("create_strategy", { period: 5, screeners: [{}] })).isError).toBe(true);
+    expect((await call("create_strategy", { name: "Dip", screeners: [{}] })).isError).toBe(true);
+    expect((await call("create_strategy", { name: "Dip", period: 5, screeners: [] })).isError).toBe(true);
+    expect(strategies.create).not.toHaveBeenCalled();
   });
 
   it("has no run controls outside the web server, and says so", async () => {

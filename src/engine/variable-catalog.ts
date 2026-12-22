@@ -246,6 +246,16 @@ export const variableCatalog = () => ({
     description:
       "{ filters: IFilter[], connectors: string[] }. connectors[i] joins filters[i] and filters[i + 1]: AND or OR, evaluated left to right without precedence.",
   },
+  screener: {
+    description:
+      "A strategy has 1 to 20 screeners. Each has buySellFilters (long: enter buys, exit sells), shortCoverFilters (short: enter shorts, exit covers), or both. Each of those is { enter: filterGroup, exit: filterGroup }. Leave out `id` on a new screener; the server assigns one.",
+    example: {
+      buySellFilters: {
+        enter: { filters: [{ varName: "rsi", operator: "<", compareVal: "30", timeAgo: "14" }], connectors: [] },
+        exit: { filters: [{ varName: "percentGain", operator: ">=", compareVal: "5" }], connectors: [] },
+      },
+    },
+  },
   periods: {
     description: "Strategy bar periods in minutes (1440 is a day).",
     values: barPeriods,

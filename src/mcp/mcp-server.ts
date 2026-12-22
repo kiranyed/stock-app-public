@@ -15,6 +15,7 @@ export const VARIABLES_URI = "stock-app://variables";
 const INTERNAL_ERROR = "Internal server error";
 
 const INSTRUCTIONS = `Stock strategy app: stock groups (lists of symbols), strategies (entry and exit filters on indicators), back tests of a strategy on a group, and live runs that alert on signals.
+To make a strategy, read describe_variables, then call create_strategy.
 Ids come from the list tools: list_groups for group ids, list_strategies for strategy ids, list_runs for run ids. Times are Unix milliseconds.
 Back tests can take minutes: start_back_test returns a jobId at once; poll get_back_test until it is done or failed.
 The resource ${VARIABLES_URI} describes every indicator variable a filter can use and its params.`;
@@ -85,6 +86,25 @@ export const createMcpServer = (userId: number, version = "1.0.0", options: IMcp
       annotations: readOnly,
     },
     () => toolResult(() => StrategyService.list(userId)),
+  );
+
+  server.registerTool(
+    "create_strategy",
+    {
+      title: "Create a strategy",
+      description: `Saves a new strategy and returns its id. The variables, the filter format and the screener format are in describe_variables (or ${VARIABLES_URI}): read it first. The strategy is checked the same way as one saved in the app, and a problem is reported with where it is (e.g. screeners[0].buySellFilters.enter.filters[1].operator).`,
+      inputSchema: {
+        name: z.string().describe("Up to 50 characters"),
+        description: z.string().default("").describe("Up to 200 characters"),
+        period: z.number().int().describe("Minutes per bar: 1, 5, 10, 30, 60 or 1440 (a day)"),
+        screeners: z
+          .array(z.record(z.string(), z.unknown()))
+          .min(1)
+          .describe("1 to 20 screeners, in the format describe_variables gives"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) => toolResult(() => StrategyService.create(userId, input)),
   );
 
   server.registerTool(

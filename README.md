@@ -157,7 +157,8 @@ Add it to Claude Code (from the app's folder):
 Tools:
 - `list_groups`, `list_strategies`, `list_runs`, `list_back_test_results`, `list_transactions`: read only.
 - `start_back_test` returns a job id at once; `get_back_test` gives its status and, when done, each strategy's trades, win rate, return and drawdown; `list_back_test_jobs` lists them. They run on this process's own back-test workers (the `BACKTEST_*` settings apply), and the results are saved like back tests run in the app. Jobs are kept in memory: an hour after they finish, and not across restarts.
-- `describe_variables`, also the resource `stock-app://variables`: every indicator variable a filter can use, its params, and the filter format.
+- `describe_variables`, also the resource `stock-app://variables`: every indicator variable a filter can use, its params, and the filter and screener formats.
+- `create_strategy` saves a new strategy, checked the same way as one saved in the app.
 - Over HTTP only:
   - `start_runs` starts paper runs of strategies on a group, optionally with alerts.
   - `pause_run`, `resume_run` and `end_run` take a run id. Ending a run drops its open paper positions; it also works on a run that isn't loaded.

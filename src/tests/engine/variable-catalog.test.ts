@@ -2,6 +2,7 @@ import { filterVariables, POSITION_VARIABLES } from "../../engine/filter-specs";
 import { VARIABLES, variableCatalog } from "../../engine/variable-catalog";
 import { PeriodType } from "../../shared/constants";
 import { IFilter } from "../../types/strategy-types";
+import { validateStrategyInput } from "../../services/strategy-validation";
 
 /** A filter on `varName` with every listed param set to its example (or only the required ones). */
 const filterFor = (varName: string, which: "all" | "required"): IFilter => {
@@ -53,6 +54,12 @@ describe("variable catalog", () => {
   it("does not list variables the engine rejects", () => {
     expect(names).not.toContain("adx");
     expect(names).not.toContain("volumechange");
+  });
+
+  it("gives a screener example that saves as a strategy", () => {
+    const { screener } = variableCatalog();
+    const saved = validateStrategyInput({ name: "Example", description: "", period: 5, screeners: [screener.example] });
+    expect(saved.screeners).toHaveLength(1);
   });
 
   it("gives a filter example the engine accepts", () => {
