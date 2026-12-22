@@ -312,3 +312,36 @@ describe("CORS on the REST API", () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe("unknown API paths", () => {
+  const token = () => jwt.sign({ sub: 1 }, "test-jwt-secret");
+  let nodeEnv: string | undefined;
+  beforeEach(() => {
+    nodeEnv = process.env.NODE_ENV;
+    // production is where the frontend's catch-all would otherwise answer them with index.html
+    process.env.NODE_ENV = "production";
+  });
+  afterEach(() => {
+    process.env.NODE_ENV = nodeEnv;
+  });
+
+  it.each(["get", "post", "patch"] as const)("answers %s with a JSON 404 when logged in", async (method) => {
+    await startMain();
+    const res = await request(server)[method]("/api/nope").set("x-access-token", token());
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toContain("application/json");
+    expect(res.body).toEqual({ statusCode: 404, message: `No route for ${method.toUpperCase()} /api/nope` });
+  });
+
+  it("still asks for the login first", async () => {
+    await startMain();
+    expect((await request(server).get("/api/nope")).status).toBe(401);
+  });
+
+  it("answers an unknown /user path with a JSON 404", async () => {
+    await startMain();
+    const res = await request(server).get("/user/nope");
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toContain("application/json");
+  });
+});

@@ -667,7 +667,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      - Login, `/api/settings`, `/api/group/all` and `/api/run/current-strategy-runs` answered 200 with a token, and 401 without one.
      - Only `127.0.0.1:3001` is published. From the LAN address, 3001, 3002, 3003 and 3306 refuse connections, and so do 3002, 3003 and 3306 on loopback.
      - The stack and its volume were removed afterwards with `down -v`.
-     - **Found:** in production, an unknown `/api` path with a valid token answers 200 with the frontend's `index.html` instead of a 404. Pre-existing, and not fixed.
+     - **Found:** in production, an unknown `/api` path with a valid token answers 200 with the frontend's `index.html` instead of a 404. **Fixed:** an unknown `/api` or `/user` path is now a JSON 404 (still a 401 under `/api` without a token).
    - **Dev schema brought up to date and integration suites green (December 22, 2026).**
      - `new_schema` had 8 changesets recorded, through `alter-positions-symbol-length`. Most of the later ones had been applied by hand, but `widen-transaction-symbol` hadn't: `transaction_sim.symbol` was still `VARCHAR(6)`, so `X:BTCUSD` didn't fit. That was the cause of all 13 integration failures.
      - `npm run liquibase-update` ran with `db/mysql-connector-j-8.0.33.jar` from Maven Central (SHA-1 checked; `db/*.jar` is ignored by Git). Both widen changesets ran (the percent one was already in place, so it changed nothing), and the other 8 pending changesets were MARK_RAN, including `new-install-marker`. So neither drop changeset ran, and every table was kept. Both transaction tables were empty.

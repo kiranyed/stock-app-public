@@ -12,6 +12,7 @@ import { mcpHttpHandler } from "../mcp/http";
 import { corsMiddleware } from "../middleware/cors-middleware";
 import { errorCatcher, errorMiddleware } from "../middleware/error-middleware";
 import { checkPorts, settings } from "../shared/settings";
+import Error404 from "../errors/error-404";
 
 /** The listeners for local tools (`/schwab-token`, `/mcp`) bind only these. */
 const LOCAL_TOOL_LISTEN_ADDRESSES: IListenAddress[] = [
@@ -56,6 +57,9 @@ class AppServer {
     // Keep an explicit 404 on the proxy-facing app; the token route only exists on a second,
     // loopback-only listener, so proxy configuration cannot expose it accidentally.
     this.app.get("/schwab-token", (_req, res) => res.status(404).json({ error: "Not found" }));
+    // An API path no router knows is a JSON 404, not the frontend's index.html from the catch-all
+    // below (production). /api checks the login first, so without a token it's still a 401.
+    this.app.use(["/api", "/user"], (req, _res, next) => next(new Error404(`No route for ${req.method} ${req.baseUrl}${req.path}`)));
     this.app.use(errorCatcher, errorMiddleware); // e.g. malformed JSON bodies, which fail before any router
   }
 
