@@ -1,6 +1,9 @@
 // Builds the jobs that BackTestService and LiveJobRunner run.
 
+import Error400 from "../../errors/error-400";
 import Error404 from "../../errors/error-404";
+import { marketData } from "../../providers/market-data";
+import { checkProviderServes } from "../../services/strategy-validation";
 import { ScreenerJobType } from "../constants";
 import { BackTestFactory } from "../../factory/back-test-factory";
 import { LiveJobFactory } from "../../factory/live-job-factory";
@@ -17,8 +20,9 @@ import { requireValidSymbols } from "../symbols";
 export class ScreenerJobService {
   /**
    * The user's strategies and group: Error404 if any of them is missing or someone else's, and
-   * NoValidSymbolsError (400) if none of the group's symbols is valid. Back tests, live starts
-   * and restores all come through here.
+   * NoValidSymbolsError (400) if none of the group's symbols is valid, and Error400 if the data
+   * provider doesn't serve a bar period a strategy reads. Back tests, live starts and restores all
+   * come through here; a restore that fails this leaves its runs as they are, not loaded.
    */
   static async setUpStrategies(
     userId: number,
@@ -36,7 +40,18 @@ export class ScreenerJobService {
     requireValidSymbols(group);
     // keep the caller's order
     const byId = new Map(entities.map((e) => [e.id, StrategyMapper.convertEntityToStrategy(e)]));
-    return { strategies: unique.map((id) => byId.get(id)!), group };
+    const strategies = unique.map((id) => byId.get(id)!);
+    // saved under another provider, maybe: the provider can be switched after a strategy is saved
+    const provider = marketData();
+    for (const strategy of strategies) {
+      try {
+        checkProviderServes(strategy, provider);
+      } catch (err) {
+        if (err instanceof Error400) throw new Error400(`Strategy "${strategy.name}": ${err.message}`);
+        throw err;
+      }
+    }
+    return { strategies, group };
   }
 
   static async setUpStrategyRunsLive(

@@ -2,7 +2,12 @@ import React, { ChangeEvent, useCallback, useEffect, useState } from "react";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
 import { Message } from "primereact/message";
-import { IAppSettings, ISchwabStatus } from "../shared/types";
+import {
+  IAppSettings,
+  IProviderSwitch,
+  ISchwabStatus,
+  IUnsupportedStrategy,
+} from "../shared/types";
 import { StockAppAPI } from "../shared/utilities/stock-app-api";
 import "./settings-page.scss";
 
@@ -120,15 +125,96 @@ function SchwabSignIn() {
   );
 }
 
+function UnsupportedList({ strategies }: { strategies: IUnsupportedStrategy[] }) {
+  if (!strategies.length) return null;
+  return (
+    <div data-testid="unsupported">
+      <Message
+        severity="warn"
+        text="These strategies use bar periods this provider doesn't serve. Their back tests and live starts are refused until you change them or switch back."
+      />
+      <ul>
+        {strategies.map((s) => (
+          <li key={s.id}>
+            {s.name}: no {s.missing.join(" or ")} bars
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The admin's provider switch. Only providers whose credentials are in .env can be picked. */
+function ProviderSwitch({
+  settings,
+  onSwitched,
+}: {
+  settings: IAppSettings;
+  onSwitched: (result: IProviderSwitch) => void;
+}) {
+  const { provider, choices } = settings.marketData;
+  const [picked, setPicked] = useState(provider);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      onSwitched(await StockAppAPI.switchProvider(picked));
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't switch the provider"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="provider-switch">
+      <label htmlFor="provider-choice">Switch to</label>
+      <select
+        id="provider-choice"
+        value={picked}
+        onChange={(e) => setPicked(e.target.value)}
+      >
+        {choices.map((c) => (
+          <option key={c.name} value={c.name} disabled={!c.configured}>
+            {PROVIDER_NAMES[c.name] ?? c.name}
+            {c.configured ? "" : " (not set up in .env)"}
+          </option>
+        ))}
+      </select>
+      <Button
+        label="Switch"
+        onClick={submit}
+        disabled={busy || picked === provider}
+      />
+      <small>
+        End every live run first: each was warmed up on the current
+        provider&apos;s data.
+      </small>
+      {error && <Message severity="error" text={error} />}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [settings, setSettings] = useState<IAppSettings | null>(null);
   const [error, setError] = useState("");
+  const [switched, setSwitched] = useState<IProviderSwitch | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     StockAppAPI.getSettings()
       .then(setSettings)
       .catch((err) => setError(errorMessage(err, "Couldn't load settings")));
   }, []);
+
+  useEffect(load, [load]);
+
+  const onSwitched = (result: IProviderSwitch) => {
+    setSwitched(result);
+    load();
+  };
 
   if (error) {
     return (
@@ -147,13 +233,15 @@ export default function SettingsPage() {
     );
   }
 
-  const { marketData, alerts, backTests, deployment } = settings;
+  const { marketData, alerts, backTests, deployment, isAdmin } = settings;
+  const { capabilities } = marketData;
   return (
     <div className="settings-container">
       <h2>Settings</h2>
       <p className="settings-note">
         These come from the server&apos;s <code>.env</code> file. Change them
-        there and restart the app.
+        there and restart the app. The install&apos;s admin can also switch the
+        data provider here.
       </p>
 
       <section className="settings-section" aria-label="Market data">
@@ -163,11 +251,35 @@ export default function SettingsPage() {
           <dd data-testid="provider">
             {PROVIDER_NAMES[marketData.provider] ?? marketData.provider}
           </dd>
+          <dt>Data</dt>
+          <dd data-testid="provider-timing">
+            {capabilities.realTime ? "Real-time" : "Delayed"}
+          </dd>
+          <dt>Bar periods</dt>
+          <dd data-testid="provider-periods">
+            {capabilities.periods.length ? capabilities.periods.join(", ") : "none"}
+          </dd>
+          <dt>Prices in alerts</dt>
+          <dd data-testid="provider-prices">
+            {capabilities.displayPrices ? "Shown" : "Left out (the data license doesn't allow them)"}
+          </dd>
         </dl>
-        <small>
-          <code>MARKET_DATA_PROVIDER</code>: <code>schwab</code> or{" "}
-          <code>massive</code>
-        </small>
+        {switched && (
+          <Message
+            severity="success"
+            text={`Switched to ${PROVIDER_NAMES[switched.provider] ?? switched.provider}.${
+              switched.othersUnsupported
+                ? ` ${switched.othersUnsupported} of other users' strategies can't run on it.`
+                : ""
+            }`}
+          />
+        )}
+        <UnsupportedList strategies={marketData.unsupported} />
+        {isAdmin ? (
+          <ProviderSwitch settings={settings} onSwitched={onSwitched} />
+        ) : (
+          <small>Only the install&apos;s admin can switch the provider.</small>
+        )}
       </section>
 
       {marketData.schwabSignIn && <SchwabSignIn />}
@@ -179,6 +291,12 @@ export default function SettingsPage() {
           <dd data-testid="alert-email">{yesNo(alerts.email)}</dd>
           <dt>Text message (Twilio)</dt>
           <dd data-testid="alert-sms">{yesNo(alerts.sms)}</dd>
+          <dt>Entry and exit alerts</dt>
+          <dd data-testid="alert-digest">
+            {alerts.digestMs === 0
+              ? "Sent at once"
+              : `After one goes out, later ones wait ${formatDuration(alerts.digestMs)} and are sent together`}
+          </dd>
         </dl>
         <small>
           Email needs <code>MAILGUN_API_KEY</code>, <code>MAILGUN_DOMAIN</code>,{" "}

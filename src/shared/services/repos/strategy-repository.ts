@@ -22,6 +22,11 @@ export default class StrategyRepository {
     return DatabaseAPI.query<IStrategyEntity>("select * from strategy where id in (?)", [strategyIds]);
   }
 
+  /** Every user's strategies: for install-wide checks such as a provider switch, never for a user's own view. */
+  public static getEveryStrategy() {
+    return DatabaseAPI.query<IStrategyEntity>("select * from strategy order by id");
+  }
+
   public static getAllStrategies(userId: number) {
     return DatabaseAPI.query<IStrategyEntity>("select * from strategy where user_id = ?", [userId]);
   }

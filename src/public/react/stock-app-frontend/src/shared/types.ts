@@ -184,12 +184,36 @@ export interface IUserToken {
   token: string;
 }
 
+/** A saved strategy the data provider can't run, and the bar periods it lacks ("1-minute"). */
+export interface IUnsupportedStrategy {
+  id: number;
+  name: string;
+  missing: string[];
+}
+
 /** GET /api/settings */
 export interface IAppSettings {
   deployment: "self-hosted" | "hosted";
-  marketData: { provider: string; schwabSignIn: boolean };
-  alerts: { email: boolean; sms: boolean };
+  /** Whether you are the install's admin, who can switch the provider. */
+  isAdmin: boolean;
+  marketData: {
+    provider: string;
+    schwabSignIn: boolean;
+    capabilities: { periods: string[]; realTime: boolean; displayPrices: boolean };
+    /** Every provider, and whether the server's .env has its credentials. */
+    choices: { name: string; configured: boolean }[];
+    /** Your strategies this provider can't run. */
+    unsupported: IUnsupportedStrategy[];
+  };
+  alerts: { email: boolean; sms: boolean; digestMs: number };
   backTests: { workers: number; perUser: number; timeoutMs: number };
+}
+
+/** PUT /api/settings/market-data */
+export interface IProviderSwitch {
+  provider: string;
+  unsupported: IUnsupportedStrategy[];
+  othersUnsupported: number;
 }
 
 /** GET /api/schwab/status */

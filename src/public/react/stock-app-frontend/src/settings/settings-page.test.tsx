@@ -9,10 +9,26 @@ vi.mock("../shared/utilities/stock-app-api");
 
 const api = StockAppAPI as Mocked<typeof StockAppAPI>;
 
+const ALL = ["1-minute", "5-minute", "10-minute", "30-minute", "60-minute", "daily"];
+const marketData = (
+  overrides: Partial<IAppSettings["marketData"]> = {},
+): IAppSettings["marketData"] => ({
+  provider: "schwab",
+  schwabSignIn: true,
+  capabilities: { periods: ALL, realTime: true, displayPrices: true },
+  choices: [
+    { name: "schwab", configured: true },
+    { name: "massive", configured: true },
+    { name: "recorded", configured: false },
+  ],
+  unsupported: [],
+  ...overrides,
+});
 const settings = (overrides: Partial<IAppSettings> = {}): IAppSettings => ({
   deployment: "self-hosted",
-  marketData: { provider: "schwab", schwabSignIn: true },
-  alerts: { email: true, sms: false },
+  isAdmin: true,
+  marketData: marketData(),
+  alerts: { email: true, sms: false, digestMs: 300_000 },
   backTests: { workers: 3, perUser: 0, timeoutMs: 600_000 },
   ...overrides,
 });
@@ -46,7 +62,7 @@ describe("SettingsPage", () => {
     unmount();
 
     api.getSettings.mockResolvedValue(
-      settings({ marketData: { provider: "massive", schwabSignIn: false } }),
+      settings({ marketData: marketData({ provider: "massive", schwabSignIn: false }) }),
     );
     render(<SettingsPage />);
     expect(await screen.findByTestId("provider")).toHaveTextContent("Massive");
@@ -108,5 +124,63 @@ describe("SettingsPage", () => {
     api.getSettings.mockRejectedValue(new Error("network"));
     render(<SettingsPage />);
     expect(await screen.findByText("Couldn't load settings")).toBeInTheDocument();
+  });
+
+  it("shows what the provider supports, and how long alerts wait for a digest", async () => {
+    api.getSettings.mockResolvedValue(
+      settings({
+        marketData: marketData({
+          provider: "massive",
+          schwabSignIn: false,
+          capabilities: { periods: ["daily"], realTime: false, displayPrices: false },
+        }),
+      }),
+    );
+    render(<SettingsPage />);
+    expect(await screen.findByTestId("provider-timing")).toHaveTextContent("Delayed");
+    expect(screen.getByTestId("provider-periods")).toHaveTextContent("daily");
+    expect(screen.getByTestId("provider-prices")).toHaveTextContent("Left out");
+    expect(screen.getByTestId("alert-digest")).toHaveTextContent("wait 5 minutes");
+  });
+
+  it("lists your strategies the provider can't run", async () => {
+    api.getSettings.mockResolvedValue(
+      settings({ marketData: marketData({ unsupported: [{ id: 4, name: "Scalper", missing: ["1-minute"] }] }) }),
+    );
+    render(<SettingsPage />);
+    expect(await screen.findByTestId("unsupported")).toHaveTextContent("Scalper: no 1-minute bars");
+  });
+
+  it("lets the admin switch to a provider that is set up, then reloads", async () => {
+    api.getSettings.mockResolvedValue(settings());
+    api.switchProvider.mockResolvedValue({ provider: "massive", unsupported: [], othersUnsupported: 2 });
+    render(<SettingsPage />);
+    const select = (await screen.findByLabelText("Switch to")) as HTMLSelectElement;
+    expect(screen.getByRole("option", { name: /Recorded.*not set up/ })).toBeDisabled();
+    const button = screen.getByRole("button", { name: "Switch" });
+    expect(button).toBeDisabled(); // already on Schwab
+    fireEvent.change(select, { target: { value: "massive" } });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Switched to Massive.*2 of other users' strategies/)).toBeInTheDocument();
+    expect(api.switchProvider).toHaveBeenCalledWith("massive");
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows why a switch was refused", async () => {
+    api.getSettings.mockResolvedValue(settings());
+    api.switchProvider.mockRejectedValue({
+      response: { data: { message: "End the live runs first (ids 12): each was warmed up on schwab's data." } },
+    });
+    render(<SettingsPage />);
+    fireEvent.change(await screen.findByLabelText("Switch to"), { target: { value: "massive" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    expect(await screen.findByText(/End the live runs first/)).toBeInTheDocument();
+  });
+
+  it("has no switch for anyone but the admin", async () => {
+    api.getSettings.mockResolvedValue(settings({ isAdmin: false }));
+    render(<SettingsPage />);
+    expect(await screen.findByText(/Only the install's admin can switch/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Switch to")).not.toBeInTheDocument();
   });
 });

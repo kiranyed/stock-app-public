@@ -197,4 +197,26 @@
         <dropTable tableName="stockinfotest"/>
         <dropTable tableName="stockinfo"/>
     </changeSet>
+    <changeSet id="user-admin" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="user" columnName="is_admin"/></not>
+        </preConditions>
+        <sqlFile
+            path="user-admin.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
+    <changeSet id="app-setting" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="app_setting"/></not>
+        </preConditions>
+        <sqlFile
+            path="app-setting.sql"
+            relativeToChangelogFile="true"
+            encoding="UTF-8"
+            splitStatements="true"
+            stripComments="true"/>
+    </changeSet>
 </databaseChangeLog>

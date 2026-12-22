@@ -1,6 +1,7 @@
 import axios, { AxiosResponse } from "axios";
 import {
   IAppSettings,
+  IProviderSwitch,
   IFilter,
   IStrategy,
   IUser,
@@ -306,6 +307,11 @@ export class StockAppAPI {
   /** The install's data provider, alert channels and back-test settings (read only). */
   public static getSettings(): Promise<IAppSettings> {
     return this.request("api/settings", "get");
+  }
+
+  /** Admin only. 409 while any live run is active or paused. */
+  public static switchProvider(provider: string): Promise<IProviderSwitch> {
+    return this.request("api/settings/market-data", "put", { provider });
   }
 
   public static getSchwabStatus(): Promise<ISchwabStatus> {

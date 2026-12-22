@@ -4,6 +4,7 @@ import { parentPort } from "worker_threads";
 import { SchwabAuth } from "../providers/schwab/schwab-auth";
 import { FromWorker, ToWorker, fromWire, runBackTestTask, toWire } from "./back-test-task";
 import { installLogging } from "../shared/logger";
+import { selectProvider } from "../providers/market-data";
 import { settings } from "../shared/settings";
 
 // a worker has its own console; the pool already checked the settings, so this can't throw
@@ -30,6 +31,13 @@ port.on("message", (message: ToWorker) => {
     tokenRequests.delete(message.id);
     if (message.error) request?.reject(fromWire(message.error));
     else request?.resolve(message.token ?? "");
+    return;
+  }
+  // a worker outlives a provider switch, so the main thread names the provider with each task
+  try {
+    selectProvider(message.provider);
+  } catch (err) {
+    send({ type: "failed", error: toWire(err) });
     return;
   }
   const started = Date.now();

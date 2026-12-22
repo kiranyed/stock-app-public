@@ -10,12 +10,20 @@ describe("UserRepository", () => {
   it("creates a user with placeholders and returns the id", async () => {
     (DatabaseAPI.insert as Mock).mockResolvedValue(5);
     await expect(UserRepository.createUser(EVIL, "hash")).resolves.toEqual({ insertId: 5 });
-    expect(DatabaseAPI.insert).toHaveBeenCalledWith("insert into user (username, password) values (?, ?)", [EVIL, "hash"]);
+    expect(DatabaseAPI.insert).toHaveBeenCalledWith("insert into user (username, password, is_admin) select ?, ?, not exists (select 1 from user)", [EVIL, "hash"]);
+  });
+
+  it("reads whether a user is the admin", async () => {
+    (DatabaseAPI.query as Mock).mockResolvedValueOnce([{ is_admin: 1 }]).mockResolvedValueOnce([{ is_admin: 0 }]).mockResolvedValueOnce([]);
+    await expect(UserRepository.isAdmin(1)).resolves.toBe(true);
+    await expect(UserRepository.isAdmin(2)).resolves.toBe(false);
+    await expect(UserRepository.isAdmin(99)).resolves.toBe(false);
+    expect(DatabaseAPI.query).toHaveBeenCalledWith("select is_admin from user where id = ?", [1]);
   });
 
   describe("createFirstUser", () => {
     const GUARDED =
-      "insert into user (id, username, password) select ?, ?, ? from dual where not exists (select 1 from user)";
+      "insert into user (id, username, password, is_admin) select ?, ?, ?, true from dual where not exists (select 1 from user)";
     const mysqlError = (code: string, errno: number) => Object.assign(new Error(code), { code, errno });
     const deadlock = () => mysqlError("ER_LOCK_DEADLOCK", 1213);
     beforeEach(() => {

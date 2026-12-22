@@ -72,6 +72,13 @@ Set `MARKET_DATA_PROVIDER` in `.env` to choose where candles, quotes and market 
 - `schwab` (the default): your own Schwab developer app. See "Schwab sign-in" below.
 - `massive`: a Massive (formerly Polygon.io) key in `MASSIVE_API_KEY`. Live quotes and market status may need a paid Massive plan. This provider hasn't been tested against the live service yet.
 
+One provider is in use at a time, for back tests and live runs alike.
+
+**Switching from the app.** The install's admin can switch the provider on the Settings page (`PUT /api/settings/market-data`). The admin is the first user: the one who signed up first, or the lowest id on a database from before admins existed. The choice is stored in the database and overrides `MARKET_DATA_PROVIDER` from then on, in the web server and the MCP server.
+- Only a provider whose credentials are in `.env` can be picked. Credentials belong to the install, so they stay in `.env`.
+- The switch is refused while any live run is active or paused, because each was warmed up on the old provider's data. End them first.
+- After a switch, the Settings page lists your strategies the new provider can't run, because it doesn't serve a bar period they use. Their back tests and live starts are refused until you change them or switch back. The app also checks this at startup, so a switch made in `.env` gets the same check.
+
 ## Schwab sign-in
 
 The app signs in to Schwab itself; there is no separate token server.

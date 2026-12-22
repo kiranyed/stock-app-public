@@ -11,6 +11,7 @@ import { VariableCheckService } from "../../shared/services/variable-check-servi
 import { ScreenerJobService } from "../../shared/services/screener-job-service";
 import StockGroupRepository from "../../shared/services/repos/stock-group-repository";
 import StrategyRepository from "../../shared/services/repos/strategy-repository";
+import StrategyMapper from "../../mappers/strategy-mapper";
 import RunRepository from "../../shared/services/repos/run-repository";
 import BacktestResultRepository from "../../shared/services/repos/backtest-result-repository";
 import { NoValidSymbolsError } from "../../shared/symbols";
@@ -43,6 +44,14 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   (LiveJobRunner.getInstance as Mock).mockReturnValue(runner);
   (StrategyRepository.getOwnedStrategies as Mock).mockResolvedValue([{ id: 2, user_id: 7 }]);
+  // a daily strategy with no filters: every provider serves it
+  (StrategyMapper.convertEntityToStrategy as Mock).mockImplementation((e: { id: number }) => ({
+    id: e.id,
+    name: "S",
+    description: "",
+    period: 1440,
+    screeners: [],
+  }));
   storeGroup(BAD);
 });
 afterEach(() => vi.restoreAllMocks());

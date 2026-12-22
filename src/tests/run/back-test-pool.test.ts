@@ -81,7 +81,7 @@ describe("BackTestPool", () => {
     it("runs a task on a worker and returns its results and the worker's run time", async () => {
       const run = BackTestPool.run(1, task("a"));
       expect(workers).toHaveLength(1);
-      expect(workers[0].posted).toEqual([{ type: "run", task: task("a") }]);
+      expect(workers[0].posted).toEqual([{ type: "run", provider: "schwab", task: task("a") }]);
       expect(workers[0].refd).toBe(true); // keeps the process alive while it works
 
       workers[0].done([{ total: 1 }], 321);
@@ -97,10 +97,10 @@ describe("BackTestPool", () => {
 
       workers[1].done("b");
       await expect(runs[1]).resolves.toEqual(ran("b"));
-      expect(workers[1].posted[1]).toEqual({ type: "run", task: task("c") });
+      expect(workers[1].posted[1]).toEqual({ type: "run", provider: "schwab", task: task("c") });
       workers[0].done("a");
       await expect(runs[0]).resolves.toEqual(ran("a"));
-      expect(workers[0].posted[1]).toEqual({ type: "run", task: task("d") });
+      expect(workers[0].posted[1]).toEqual({ type: "run", provider: "schwab", task: task("d") });
       expect(workers).toHaveLength(2); // reused, not restarted
     });
 
@@ -123,7 +123,7 @@ describe("BackTestPool", () => {
       // bad values from inside this worker event, where a throw would crash the server
       expect(() => workers[0].done("a")).not.toThrow();
       await expect(first).resolves.toEqual(ran("a"));
-      expect(workers[0].posted[1]).toEqual({ type: "run", task: task("b") });
+      expect(workers[0].posted[1]).toEqual({ type: "run", provider: "schwab", task: task("b") });
       workers[0].done("b");
       await expect(second).resolves.toEqual(ran("b"));
       workers[0].done("c");
@@ -203,7 +203,7 @@ describe("BackTestPool", () => {
       await expect(first).rejects.toThrow("out of memory");
       expect(workers[0].terminate).toHaveBeenCalled();
       expect(workers).toHaveLength(2);
-      expect(workers[1].posted).toEqual([{ type: "run", task: task("b") }]);
+      expect(workers[1].posted).toEqual([{ type: "run", provider: "schwab", task: task("b") }]);
       workers[1].done("b");
       await expect(second).resolves.toEqual(ran("b"));
     });
@@ -283,7 +283,7 @@ describe("BackTestPool", () => {
       // against user 1, who may have a second back test waiting next to e
       workers[0].done("a");
       await expect(running).resolves.toEqual(ran("a"));
-      expect(workers[0].posted[1]).toEqual({ type: "run", task: task("b") });
+      expect(workers[0].posted[1]).toEqual({ type: "run", provider: "schwab", task: task("b") });
       const e = BackTestPool.run(1, task("e"));
       background(e);
       await expect(Promise.race([e, flush().then(() => "waiting")])).resolves.toBe("waiting");
@@ -309,7 +309,7 @@ describe("BackTestPool", () => {
         workers[0].done("a");
         await expect(running).resolves.toEqual(ran("a"));
         // b got the worker in time, so its deadline is gone
-        expect(workers[0].posted[1]).toEqual({ type: "run", task: task("b") });
+        expect(workers[0].posted[1]).toEqual({ type: "run", provider: "schwab", task: task("b") });
         const late = BackTestPool.run(3, task("c"));
         vi.advanceTimersByTime(60000);
         await expect(late).rejects.toMatchObject({
@@ -322,7 +322,7 @@ describe("BackTestPool", () => {
 
         // user 3 may start another back test
         const again = BackTestPool.run(3, task("d"));
-        expect(workers[0].posted[2]).toEqual({ type: "run", task: task("d") });
+        expect(workers[0].posted[2]).toEqual({ type: "run", provider: "schwab", task: task("d") });
         workers[0].done("d");
         await expect(again).resolves.toEqual(ran("d"));
       } finally {

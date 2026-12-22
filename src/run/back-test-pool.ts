@@ -7,6 +7,7 @@ import { StatusCodes } from "http-status-codes";
 import BaseError from "../errors/base-error";
 import Error429 from "../errors/error-429";
 import { SchwabAuth } from "../providers/schwab/schwab-auth";
+import { providerName } from "../providers/market-data";
 import { ISettings, settings } from "../shared/settings";
 import {
   BackTestRun,
@@ -235,7 +236,7 @@ export class BackTestPool {
   private static assign(slot: ISlot, job: IQueued) {
     try {
       // first, so a task that can't be sent (DataCloneError) leaves the slot as it was
-      slot.worker.postMessage({ type: "run", task: job.task });
+      slot.worker.postMessage({ type: "run", task: job.task, provider: providerName() });
     } catch (err) {
       job.reject(asError(err));
       return;

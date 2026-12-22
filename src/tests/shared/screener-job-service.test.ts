@@ -1,4 +1,9 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
+import Error400 from "../../errors/error-400";
 import Error404 from "../../errors/error-404";
+import { resetMarketData, selectProvider } from "../../providers/market-data";
 import { ScreenerJobService } from "../../shared/services/screener-job-service";
 import StrategyRepository from "../../shared/services/repos/strategy-repository";
 import StockGroupRepository from "../../shared/services/repos/stock-group-repository";
@@ -37,6 +42,39 @@ describe("ScreenerJobService.setUpStrategies", () => {
     strategies.getOwnedStrategies.mockResolvedValue([strategy(4)]);
     groups.getOwnedGroup.mockResolvedValue([]);
     await expect(ScreenerJobService.setUpStrategies(7, [4], 3)).rejects.toThrow("stock group not found");
+  });
+});
+
+describe("ScreenerJobService.setUpStrategies and the data provider", () => {
+  let dir: string;
+  beforeEach(() => {
+    // a recorded provider with daily candles only
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "recorded-"));
+    fs.mkdirSync(path.join(dir, "1440"));
+    process.env.RECORDED_CANDLES_DIR = dir;
+    selectProvider("recorded");
+  });
+  afterEach(() => {
+    resetMarketData();
+    delete process.env.RECORDED_CANDLES_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses a strategy whose bar period the provider doesn't serve, naming it (back tests, live starts and restores)", async () => {
+    const minute = { ...(strategy(5) as object), name: "Scalper", period: 1 } as never;
+    strategies.getOwnedStrategies.mockResolvedValue([strategy(4), minute]);
+    groups.getOwnedGroup.mockResolvedValue([group]);
+    const setUp = ScreenerJobService.setUpStrategies(7, [4, 5], 3);
+    await expect(setUp).rejects.toBeInstanceOf(Error400);
+    await expect(ScreenerJobService.setUpStrategies(7, [4, 5], 3)).rejects.toThrow(
+      /^Strategy "Scalper": The recorded market data provider doesn't serve 1-minute bars/,
+    );
+  });
+
+  it("lets through strategies it serves", async () => {
+    strategies.getOwnedStrategies.mockResolvedValue([strategy(4)]);
+    groups.getOwnedGroup.mockResolvedValue([group]);
+    await expect(ScreenerJobService.setUpStrategies(7, [4], 3)).resolves.toMatchObject({ strategies: [{ id: 4 }] });
   });
 });
 

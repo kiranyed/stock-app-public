@@ -9,6 +9,7 @@ import { AlertOutbox } from "../notify/alert-outbox";
 import { settings } from "../shared/settings";
 import { redactError } from "../shared/upstream-error";
 import { installLogging } from "../shared/logger";
+import { ProviderService } from "../services/provider-service";
 dotenv.config({ quiet: true });
 
 const server = new AppServer();
@@ -20,6 +21,8 @@ const boot = async () => {
   const { port, listen, schwabTokenPort, logFormat } = settings();
   installLogging(logFormat);
   await DatabaseAPI.createConnection();
+  // the admin's provider choice, before anything uses market data (workers get it with each task)
+  await ProviderService.load();
   await SchwabAuth.initialize();
   BackTestPool.start();
   AlertOutbox.start();

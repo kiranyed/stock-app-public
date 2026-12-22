@@ -4,7 +4,8 @@ import { DatabaseAPI } from "../db-api";
 /** The first user's id, set explicitly so the primary key can refuse a second first user. */
 const FIRST_USER_ID = 1;
 const FIRST_USER_SQL =
-  "insert into user (id, username, password) select ?, ?, ? from dual where not exists (select 1 from user)";
+  // the first user is the install's admin
+  "insert into user (id, username, password, is_admin) select ?, ?, ?, true from dual where not exists (select 1 from user)";
 const DEADLOCK_TRIES = 3;
 
 const codeOf = (err: unknown) => (err as { code?: string } | undefined)?.code;
@@ -12,11 +13,18 @@ const codeOf = (err: unknown) => (err as { code?: string } | undefined)?.code;
 /** `user` rows. Every value goes through a placeholder. */
 export default class UserRepository {
   public static async createUser(username: string, passwordHash: string): Promise<{ insertId: number }> {
-    const insertId = await DatabaseAPI.insert("insert into user (username, password) values (?, ?)", [
-      username,
-      passwordHash,
-    ]);
+    // open sign-up: whoever signs up into an empty install is its admin
+    const insertId = await DatabaseAPI.insert(
+      "insert into user (username, password, is_admin) select ?, ?, not exists (select 1 from user)",
+      [username, passwordHash],
+    );
     return { insertId };
+  }
+
+  /** Whether the user is the install's admin (the first user; see db/user-admin.sql). */
+  public static async isAdmin(id: number): Promise<boolean> {
+    const [row] = await DatabaseAPI.query<{ is_admin: number | boolean }>("select is_admin from user where id = ?", [id]);
+    return Boolean(row?.is_admin);
   }
 
   /**

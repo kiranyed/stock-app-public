@@ -71,7 +71,8 @@ export const fromWire = ({ message, statusCode, stack }: IWireError): Error => {
 
 /** Main thread → worker. */
 export type ToWorker =
-  | { type: "run"; task: BackTestTask }
+  /** `provider`: the market data provider in use when the task was sent (it can be switched). */
+  | { type: "run"; task: BackTestTask; provider: string }
   | { type: "token"; id: number; token?: string; error?: IWireError };
 
 /** Worker → main thread. One task at a time per worker, so results carry no id. */

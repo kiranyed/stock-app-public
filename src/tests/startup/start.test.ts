@@ -6,6 +6,7 @@ vi.mock("../../notify/alert-outbox");
 vi.mock("../../run/back-test-pool");
 vi.mock("../../shared/services/db-api");
 vi.mock("dotenv");
+vi.mock("../../services/provider-service");
 
 // Automocking app-server loads the real app (every router and service) to read its shape,
 // which took over 5 s under Jest too when the whole suite runs at once.
@@ -57,6 +58,12 @@ describe("start.ts", { timeout: 20_000 }, () => {
     expect(mockDotenv.config).toHaveBeenCalled();
     expect(MockDatabaseAPI.createConnection).toHaveBeenCalled();
     expect(MockSchwabAuth.initialize).toHaveBeenCalled();
+    // the admin's provider choice is loaded right after the database, before workers start
+    const { ProviderService } = await import("../../services/provider-service");
+    const { BackTestPool } = await import("../../run/back-test-pool");
+    const loadOrder = (ProviderService.load as unknown as Mock).mock.invocationCallOrder[0];
+    expect(loadOrder).toBeGreaterThan(MockDatabaseAPI.createConnection.mock.invocationCallOrder[0]);
+    expect(loadOrder).toBeLessThan((BackTestPool.start as unknown as Mock).mock.invocationCallOrder[0]);
     expect((await import("../../notify/alert-outbox")).AlertOutbox.start).toHaveBeenCalled();
     expect(MockAppServer).toHaveBeenCalled();
     // self-hosted: port 3001 on loopback only, both families

@@ -23,7 +23,7 @@ import { SIGN_UP_BUSY, SIGN_UP_CLOSED, SIGN_UP_TAKEN, UserService } from "../../
  */
 const db = vi.hoisted(() => {
   type Row = { id: number; username: string; password: string };
-  const GUARDED = "insert into user (id, username, password) select ?, ?, ? from dual where not exists (select 1 from user)";
+  const GUARDED = "insert into user (id, username, password, is_admin) select ?, ?, ?, true from dual where not exists (select 1 from user)";
   const state = {
     isolation: "repeatable-read" as "repeatable-read" | "read-committed",
     rows: [] as Row[],
@@ -72,7 +72,7 @@ const db = vi.hoisted(() => {
     throw new Error(`the fake user table doesn't know this SQL: ${sql}`);
   };
   const insert = async (sql: string, params: unknown[] = []) => {
-    if (sql !== "insert into user (username, password) values (?, ?)") {
+    if (sql !== "insert into user (username, password, is_admin) select ?, ?, not exists (select 1 from user)") {
       throw new Error(`the fake user table doesn't know this SQL: ${sql}`);
     }
     await tick();

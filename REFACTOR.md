@@ -424,7 +424,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
            | recorded | the periods on disk | no | no |
          - Strategy validation answers 400 for a period the provider doesn't serve, counting VWAP bar periods too, including inside MTSI. A period outside 1/5/10/30/60/1440 is now a 400 as well.
          - Alert emails leave prices out when `displayPrices` is false. The UI doesn't show the capabilities yet (future list).
-         - Existing strategies aren't re-checked when the provider changes, and back tests and live starts don't check periods.
+         - ~~Existing strategies aren't re-checked when the provider changes, and back tests and live starts don't check periods.~~ Done with the provider switch (future list).
        - **Jest:** `testPathIgnorePatterns` skips `<rootDir>/.claude/`, so `npm test` in the main checkout no longer runs agent worktrees' copies of the tests.
    - **Open: found in the agent review, not fixed yet.**
      - [x] **Runs that are in the database but not running.** Done: see "Runs reload after a restart" under Progress. Original note: After a restart, or when a start fails during warm-up, `live_job` rows stay `active` or `paused` with no in-memory job (nothing reloads them; see `start.ts`). They still appear in the current-runs list. Resume replies 200 and sets the DB to `active`, but nothing runs, and `/vars` returns 404 (`run-service.ts` `transition`, `LiveJobRunner.pause/resume/endStrategy` are silent no-ops for unknown ids). Fix: reload runs at startup, mark rows `ended` when a start fails after the insert, and have resume or pause error out if the job isn't in memory.
@@ -471,7 +471,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      - ~~Renaming the "simulation" routes to strategy runs~~: done in step 9; the old routes still answer. `StrategySimulation` and the database columns keep their names.
      - An API or MCP tool listing a run's open positions.
      - Per-run limits on how many positions alert.
-     - The settings page doesn't show `ALERT_DIGEST_MS` yet.
+     - ~~The settings page doesn't show `ALERT_DIGEST_MS` yet.~~ It does now.
      - ~~A position in a symbol later removed from the run's group isn't closed~~: fixed (December 22, 2026, see the future list).
    - **Found on the way: daily candles from Schwab.** Schwab stamps past daily candles at midnight Central but the current day's at midnight Eastern, and the step 4 normalizer rejected that. Once a day's candle existed, warm-up failed, so DAY runs couldn't start or reload until the next morning. Fixed in `dailyCandleTime`.
 8. **Split into two apps** (see §4). Choose the license first, then publish the reviewed public code as a **new repository with a fresh first commit**. This repo's history isn't rewritten.
@@ -702,9 +702,14 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
   - An edit to a group while its runs are live still reaches them only at the next restart.
 - **Edit and delete strategies over MCP.**
 - **Settings page:**
-  - Let settings be changed from the page. Today each one is an environment variable, so a change means editing `.env` and restarting.
-  - Show `ALERT_DIGEST_MS`, so a delayed alert in a digest doesn't look like a bug.
-  - Show what the data provider supports: its bar periods, real-time or delayed, and whether prices may appear in alerts.
+  - Let the other settings be changed from the page. Each is still an environment variable, so a change means editing `.env` and restarting. The data provider can be switched (below).
+  - ~~Show `ALERT_DIGEST_MS`~~ and ~~what the data provider supports~~: done (December 22, 2026).
+- ~~**Switch the data provider from the app.**~~ **Done (December 22, 2026).** Decided: one provider at a time, the admin switches, and saved strategies are re-checked on a switch.
+  - **Admin:** `user.is_admin`, set on the first user at sign-up, and by the migration on the lowest id of an existing database.
+  - **The choice:** stored in `app_setting` (`market_data_provider`), overriding `MARKET_DATA_PROVIDER`. `ProviderService.load` reads it at startup in the web server and the MCP server. Back-test workers get the provider's name with each task, so they never use a stale one.
+  - **Refusals:** a switch is refused while any run is active or paused (409), and for a provider without credentials in `.env` (400).
+  - **Re-check:** strategies the new provider can't serve are listed, and back tests, live starts and restores of them are refused by `ScreenerJobService.setUpStrategies`. A restore refused this way leaves its runs as they are, not loaded. Startup logs any such strategies, which covers a switch made in `.env`.
+  - **Checked:** unit tests, plus a run against a fresh Compose stack. It covered the migrations, the first user as admin, the refusals, a switch and back, the choice surviving a restart, and the 409 with an active run.
 
 Steps 3 and 6 are the big ones. Steps 4, 7 and 9 can overlap with them. Steps 1 and 5 are small but easy to regret skipping: step 1 keeps personal trading running, and step 5 gives numbers that can't be recreated after the fixes.
 

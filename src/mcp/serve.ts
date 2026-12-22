@@ -5,6 +5,7 @@ import { DatabaseAPI } from "../shared/services/db-api";
 import { BackTestPool } from "../run/back-test-pool";
 import { UserService } from "../services/user-service";
 import { createMcpServer } from "./mcp-server";
+import { ProviderService } from "../services/provider-service";
 import { installLogging } from "../shared/logger";
 import { settings } from "../shared/settings";
 
@@ -14,6 +15,7 @@ export const serve = async (out: Writable) => {
   // stdout is the protocol here: main.ts already sends everything else, JSON lines too, to stderr
   installLogging(settings().logFormat);
   await DatabaseAPI.createConnection();
+  await ProviderService.load();
   const user = await UserService.resolveLocalUser({
     id: process.env.MCP_USER_ID,
     username: process.env.MCP_USERNAME,
