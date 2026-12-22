@@ -261,7 +261,6 @@ export const variableCatalog = () => ({
     values: barPeriods,
   },
   notes: [
-    "When the filter's own variable is exactly 0, the filter is false whatever the operator (known issue), so a signal can't be tested for 0.",
     "A variable that is NaN (not enough bars yet, or after a gap for windowed indicators) makes its filter false.",
     "Unknown variables and invalid params are rejected when the strategy loads.",
   ],

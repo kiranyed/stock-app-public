@@ -65,6 +65,8 @@ Several of these have drifted apart, and as a result **RSI divergence, RSI cross
 ### Found later by the golden tests
 The golden tests in [src/tests/golden/](src/tests/golden/) found these bugs, which aren't listed above. Each has a failing test, except item 7 (see its note). Most severe first:
 
+> **Status (December 2026): all fixed.** The engine rewrite (§6 step 3) made every golden test pass, including the gap test that §6 step 2 added for item 7 (the feed fix). The old `filter-vars-helper.ts` is gone. Step 9 fixed the dropdowns in item 6. The items are kept as they were found.
+
 1. **The screener crashes on most indicator filters.** `FilterGroup.evaluateExpression` looks up the variable with `StrategyUtil.convertToVariableName`, not with `resolvePrimaryVariable`, so the name it reads doesn't match the name the engine computes. Any strategy with a `macd`, `macdCrossover`, `rsiCrossover`, `rsiDivergence` or `macdDivergence` filter throws `TypeError: Cannot read properties of undefined` at [filter-group.ts:61](src/shared/classes/filter-group.ts#L61) on its first evaluation. So in a real run, these strategies crash before the wrong or constant values in §1 ever matter. Fix: evaluate filters by `resolvePrimaryVariable(filter)`.
 2. **The Bollinger lower band is always NaN.** The Lower branch sets `shouldAssign = true` and writes the band straight into `vars`, then the generic `if (shouldAssign)` assignment overwrites it with `NaN` ([filter-vars-helper.ts:227-244](src/run/filter-vars-helper.ts#L227-L244), [filter-vars-helper.ts:319-321](src/run/filter-vars-helper.ts#L319-L321)). The Upper branch doesn't set `shouldAssign`, so its value matches `technicalindicators`.
 3. **Bollinger Bands on their own crash the engine.** This adds to the §1 memory-reservation finding. When nothing else reserves price memory, `memories[PRICE][symbol]` doesn't exist, and the Lower branch reads `.list` *before* its length check ([filter-vars-helper.ts:231](src/run/filter-vars-helper.ts#L231)). The result is a `TypeError`, not NaN.
@@ -249,8 +251,8 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      - Strategies see only the variables they read, not dependencies.
    - **Speed.** 100 symbols × 5 sessions of 1-minute bars × 3 strategies take 6.5 s, down from 42.9 s on the old engine. The percentile rank uses binary search.
    - **Left for later:**
-     - Indicators for ended live jobs keep computing.
-     - `FilterGroup.resolveOperator` treats a value of 0 as false and has no `==`.
+     - ~~Indicators for ended live jobs keep computing.~~ Fixed: ending a run unregisters its indicators (`MasterJob.unregister`).
+     - ~~`FilterGroup.resolveOperator` treats a value of 0 as false and has no `==`.~~ Fixed: 0 is a real value and `==` works, with tests in `filter-group.test.ts`. The variable catalog's note about it was removed in December 2026.
      - ~~The UI still offers `adx` and `volumechange` and has no period inputs for VWAP and volume SMA (step 9).~~ Fixed in step 9.
    - **Back-test integration results. Regenerated and reviewed (November 2026).**
      - **How they were run.** Both engines ran against the same Schwab candles: the old one at `e910fd6^`, the new one at `HEAD`. Each ran in its own worktree with `UPDATE_EXPECTED=1`. The token came from the local token server (`npm run set-access-token`, port 2000), selected with `AWS_URL=http://localhost:2000` on the command line. The EC2 host isn't needed. Polygon is not an option, because there's no active subscription.
@@ -421,7 +423,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
            | Massive | all 6 | no (delayed) | yes |
            | recorded | the periods on disk | no | no |
          - Strategy validation answers 400 for a period the provider doesn't serve, counting VWAP bar periods too, including inside MTSI. A period outside 1/5/10/30/60/1440 is now a 400 as well.
-         - Not yet read by emails or the UI.
+         - Alert emails leave prices out when `displayPrices` is false. The UI doesn't show the capabilities yet (future list).
          - Existing strategies aren't re-checked when the provider changes, and back tests and live starts don't check periods.
        - **Jest:** `testPathIgnorePatterns` skips `<rootDir>/.claude/`, so `npm test` in the main checkout no longer runs agent worktrees' copies of the tests.
    - **Open: found in the agent review, not fixed yet.**
