@@ -14,6 +14,8 @@ const NAMES = [
   "LISTEN_HOST",
   "PORT",
   "SCHWAB_TOKEN_PORT",
+  "MCP_HTTP",
+  "MCP_PORT",
 ];
 const saved: Record<string, string | undefined> = {};
 
@@ -110,6 +112,41 @@ describe("settings", () => {
     expect(settings().schwabTokenPort).toBe(4002);
     process.env.PORT = "4002";
     expect(() => settings()).toThrow("SCHWAB_TOKEN_PORT must differ from PORT when SCHWAB_TOKEN_ROUTE is enabled");
+  });
+
+  it("turns the MCP endpoint on for self-hosted and off for hosted, overridable either way", () => {
+    expect(settings()).toMatchObject({ mcpHttp: true, mcpPort: 3003 });
+    process.env.MCP_HTTP = "false";
+    expect(settings().mcpHttp).toBe(false);
+    process.env.DEPLOYMENT = "hosted";
+    delete process.env.MCP_HTTP;
+    expect(settings().mcpHttp).toBe(false);
+    process.env.MCP_HTTP = "true";
+    expect(settings().mcpHttp).toBe(true);
+    process.env.MCP_HTTP = "on";
+    expect(() => settings()).toThrow('MCP_HTTP must be true or false; got "on"');
+  });
+
+  it("gives the MCP endpoint its own port, checked only while it's on", () => {
+    process.env.MCP_PORT = "4003";
+    expect(settings().mcpPort).toBe(4003);
+    process.env.PORT = "4003";
+    expect(() => settings()).toThrow("MCP_PORT must differ from PORT when MCP_HTTP is enabled");
+    process.env.PORT = "3001";
+    process.env.SCHWAB_TOKEN_PORT = "4003";
+    expect(() => settings()).toThrow("MCP_PORT must differ from SCHWAB_TOKEN_PORT when MCP_HTTP is enabled");
+    process.env.SCHWAB_TOKEN_ROUTE = "false";
+    expect(settings().mcpPort).toBe(4003);
+    process.env.SCHWAB_TOKEN_ROUTE = "true";
+    process.env.MCP_HTTP = "false";
+    expect(settings().mcpPort).toBe(4003);
+    process.env.MCP_PORT = "0";
+    process.env.MCP_HTTP = "true";
+    process.env.PORT = "0";
+    process.env.SCHWAB_TOKEN_PORT = "0";
+    expect(settings().mcpPort).toBe(0);
+    process.env.MCP_PORT = "65536";
+    expect(() => settings()).toThrow("MCP_PORT must be at most 65535");
   });
 
   it("allows no CORS origins by default, in either profile", () => {

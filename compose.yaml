@@ -28,6 +28,8 @@ services:
       PORT: 3001
       SIGN_UP: first-user
       SCHWAB_TOKEN_ROUTE: "false"
+      # its loopback-only listener is the container's own loopback, which nothing outside reaches
+      MCP_HTTP: "false"
     depends_on:
       db:
         condition: service_healthy

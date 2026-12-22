@@ -128,11 +128,25 @@ To let a frontend on another origin call the API, list its origins in `CORS_ORIG
 
 ## MCP server
 
-Claude (Claude Code, Claude Desktop or any MCP client) can read your groups, strategies, runs, back-test results and transactions through an MCP server. It calls the same services as the REST API, with the same ownership checks.
+Claude (Claude Code, Claude Desktop or any MCP client) can read your groups, strategies, runs, back-test results and transactions through an MCP server, and start and control live runs. It calls the same services as the REST API, with the same ownership checks. It comes two ways, with the same tools except the run controls:
 
-- **Transport: stdio.** The client starts the server as a child process on the same machine. Nothing listens on a port, so there's no login to configure.
-- **User: one per install.** It acts for `MCP_USER_ID` or `MCP_USERNAME` from `.env`. With neither set, it uses the install's only user, and refuses to start if there are several.
-- It reads the same `.env` as the app (database, market data, back-test settings) and needs the database running. The web server doesn't need to be running.
+- **Over HTTP, inside the web server: `http://localhost:3003/mcp`.** Live runs live in the web server, so only this one can start, pause, resume and end them. The web server must be running.
+- **Over stdio, as its own process.** The client starts it on the same machine. It needs only the database, not the web server, but it can't control runs.
+- **User: one per install, either way.** It acts for `MCP_USER_ID` or `MCP_USERNAME` from `.env`. With neither set, it uses the install's only user, and refuses if there are several (the stdio server doesn't start; over HTTP each request gets a 503 saying so).
+
+### Over HTTP
+
+Add it to Claude Code while the app is running:
+
+    claude mcp add --transport http stock-app http://localhost:3003/mcp
+
+- `MCP_HTTP`: `true` or `false`. On by default for a self-hosted copy and off for `DEPLOYMENT=hosted`. The Docker setup turns it off, since inside the container nothing outside could reach it.
+- `MCP_PORT`: 3003 by default; it must differ from `PORT` and `SCHWAB_TOKEN_PORT`.
+- Like `/schwab-token`, it has no login and is served only by its own listener on `127.0.0.1` and `::1`, never by the main port, and it turns away browsers, DNS-rebinding `Host` headers and proxy headers. Anything on this machine that can make plain HTTP requests can use it.
+- `MCP_HTTP_SECRET`: when set, clients must send `Authorization: Bearer <the secret>`, e.g. `claude mcp add --transport http stock-app http://localhost:3003/mcp --header "Authorization: Bearer $MCP_HTTP_SECRET"`. Set it if other people or programs you don't trust share this machine.
+- It's stateless: each POST is answered on its own, as JSON, with no session and no stream (GET and DELETE answer 405).
+
+### Over stdio
 
 Add it to Claude Code (from the app's folder):
 
@@ -144,8 +158,13 @@ Tools:
 - `list_groups`, `list_strategies`, `list_runs`, `list_back_test_results`, `list_transactions`: read only.
 - `start_back_test` returns a job id at once; `get_back_test` gives its status and, when done, each strategy's trades, win rate, return and drawdown; `list_back_test_jobs` lists them. They run on this process's own back-test workers (the `BACKTEST_*` settings apply), and the results are saved like back tests run in the app. Jobs are kept in memory: an hour after they finish, and not across restarts.
 - `describe_variables`, also the resource `stock-app://variables`: every indicator variable a filter can use, its params, and the filter format.
+- Over HTTP only:
+  - `start_runs` starts paper runs of strategies on a group, optionally with alerts.
+  - `pause_run`, `resume_run` and `end_run` take a run id. Ending a run drops its open paper positions; it also works on a run that isn't loaded.
+  - `get_run_vars` shows a run's current indicator values.
+  - `list_runs` also says whether each run is `loaded`. Over stdio it shows only the status from the database.
 
-Live runs are controlled by the web server, so `list_runs` shows each run's status from the database.
+Over HTTP, back tests run on the web server's own workers, alongside the app's. Over stdio they run on that process's workers, so `BACKTEST_MAX_PER_USER` is counted per process.
 
 
 

@@ -1,7 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import Error404 from "../../errors/error-404";
-import { createMcpServer, VARIABLES_URI } from "../../mcp/mcp-server";
+import Error409 from "../../errors/error-409";
+import { createMcpServer, IMcpServerOptions, VARIABLES_URI } from "../../mcp/mcp-server";
 import { BackTestJobService } from "../../services/back-test-job-service";
 import { GroupService } from "../../services/group-service";
 import { RunService } from "../../services/run-service";
@@ -15,7 +16,15 @@ import type { Mocked } from "vitest";
 vi.mock("../../services/group-service", () => ({ GroupService: { list: vi.fn() } }));
 vi.mock("../../services/strategy-service", () => ({ StrategyService: { list: vi.fn() } }));
 vi.mock("../../services/run-service", () => ({
-  RunService: { listCurrent: vi.fn(), backTestResults: vi.fn() },
+  RunService: {
+    listCurrent: vi.fn(),
+    backTestResults: vi.fn(),
+    start: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    end: vi.fn(),
+    getVars: vi.fn(),
+  },
 }));
 vi.mock("../../services/transaction-service", () => ({ TransactionService: { list: vi.fn() } }));
 vi.mock("../../services/back-test-job-service", () => ({
@@ -31,12 +40,16 @@ const backTestJobs = BackTestJobService as Mocked<typeof BackTestJobService>;
 const USER = 7;
 let client: Client;
 
-beforeEach(async () => {
-  vi.clearAllMocks();
+const connect = async (options?: IMcpServerOptions) => {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(USER).connect(serverSide);
+  await createMcpServer(USER, "1.0.0", options).connect(serverSide);
   client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(clientSide);
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await connect();
 });
 
 afterEach(() => client.close());
@@ -168,5 +181,80 @@ describe("MCP server", () => {
     backTestJobs.list.mockReturnValue([]);
     expect(json(await call("list_back_test_jobs"))).toEqual([]);
     expect(backTestJobs.list).toHaveBeenCalledWith(USER);
+  });
+
+  it("has no run controls outside the web server, and says so", async () => {
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    for (const name of RUN_CONTROLS) expect(names).not.toContain(name);
+    expect(client.getInstructions()).toContain("not start or control them");
+  });
+});
+
+const RUN_CONTROLS = ["start_runs", "pause_run", "resume_run", "end_run", "get_run_vars"];
+type CurrentRun = Awaited<ReturnType<typeof RunService.listCurrent>>[number];
+
+describe("MCP server inside the web server (liveRuns)", () => {
+  beforeEach(async () => {
+    await client.close();
+    await connect({ liveRuns: true });
+  });
+
+  it("adds the run controls, with hints for what each one changes", async () => {
+    const { tools } = await client.listTools();
+    const tool = (name: string) => tools.find((t) => t.name === name);
+    for (const name of RUN_CONTROLS) expect(tool(name)).toBeDefined();
+    for (const name of ["start_runs", "pause_run", "resume_run", "end_run"]) {
+      expect(tool(name)?.annotations?.readOnlyHint).toBe(false);
+    }
+    expect(tool("end_run")?.annotations?.destructiveHint).toBe(true);
+    expect(tool("pause_run")?.annotations?.destructiveHint).toBe(false);
+    expect(tool("get_run_vars")?.annotations?.readOnlyHint).toBe(true);
+    expect(client.getInstructions()).toContain("never place real orders");
+  });
+
+  it("list_runs keeps `loaded`", async () => {
+    runs.listCurrent.mockResolvedValue([{ id: 5, status: "active", loaded: false } as unknown as CurrentRun]);
+    expect(json(await call("list_runs"))).toEqual([{ id: 5, status: "active", loaded: false }]);
+  });
+
+  it("start_runs starts the user's strategies on the group, without alerts unless asked", async () => {
+    runs.start.mockResolvedValue([{ id: 11 } as never]);
+    const result = await call("start_runs", { strategyIds: [4, 4, 6], groupId: 3 });
+    expect(runs.start).toHaveBeenCalledWith(USER, { strategyIds: [4, 6], groupId: 3, notifyOnEntry: false });
+    expect(json(result)).toEqual({ runs: [{ id: 11 }] });
+    await call("start_runs", { strategyIds: [4], groupId: 3, alerts: true });
+    expect(runs.start).toHaveBeenLastCalledWith(USER, { strategyIds: [4], groupId: 3, notifyOnEntry: true });
+  });
+
+  it.each([
+    ["pause_run", "pause", "paused"],
+    ["resume_run", "resume", "active"],
+    ["end_run", "end", "ended"],
+  ] as const)("%s calls RunService.%s for the user's run", async (tool, method, status) => {
+    runs[method].mockResolvedValue(undefined);
+    expect(json(await call(tool, { runId: 12 }))).toEqual({ runId: 12, status });
+    expect(runs[method]).toHaveBeenCalledWith(USER, 12);
+  });
+
+  it("passes the service's refusals through: someone else's run, a wrong state, a run that isn't loaded", async () => {
+    runs.pause.mockRejectedValue(new Error404("simulation run not found"));
+    expect(await call("pause_run", { runId: 12 })).toMatchObject({ isError: true, content: [{ text: "simulation run not found" }] });
+    runs.resume.mockRejectedValue(new Error409("Run 12 isn't loaded on this server; end it and start it again"));
+    expect(await call("resume_run", { runId: 12 })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("isn't loaded") }] });
+  });
+
+  it("rejects bad run ids and an empty strategy list before calling a service", async () => {
+    expect((await call("end_run", { runId: 0 })).isError).toBe(true);
+    expect((await call("pause_run", { runId: 1.5 })).isError).toBe(true);
+    expect((await call("start_runs", { strategyIds: [], groupId: 3 })).isError).toBe(true);
+    expect(runs.end).not.toHaveBeenCalled();
+    expect(runs.pause).not.toHaveBeenCalled();
+    expect(runs.start).not.toHaveBeenCalled();
+  });
+
+  it("get_run_vars returns the run's indicator values", async () => {
+    runs.getVars.mockResolvedValue({ runId: 12, vars: { AAPL: {} } } as never);
+    expect(json(await call("get_run_vars", { runId: 12 }))).toEqual({ runId: 12, vars: { AAPL: {} } });
+    expect(runs.getVars).toHaveBeenCalledWith(USER, 12);
   });
 });

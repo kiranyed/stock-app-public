@@ -676,7 +676,11 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
        - Results are saved like a REST back test.
        - The job registry is in memory: it's lost on exit, and finished jobs are kept for an hour, up to 20 per user.
      - **Limits:** the MCP process has its own pool, so `BACKTEST_MAX_PER_USER` is counted per process. It can't see the web server's memory: whether a run is loaded, and run vars.
-     - **Next:** strategy creation, and the start, pause and end controls. Those controls need the Streamable HTTP transport mounted in the web server, where live runs live, and wait for step 7.
+   - **Run controls over HTTP: done, basic (December 22, 2026).**
+     - The web server serves MCP over stateless Streamable HTTP at `http://localhost:3003/mcp` (`MCP_HTTP`, on for self-hosted, off for hosted and in Docker; `MCP_PORT`). It has its own loopback-only listener, like `/schwab-token`, behind `localToolOnly`, with an optional `MCP_HTTP_SECRET` bearer token.
+     - On top of the stdio tools: `start_runs`, `pause_run`, `resume_run`, `end_run` and `get_run_vars`, through `RunService` with the REST routes' ownership checks. `list_runs` keeps `loaded` there.
+     - Unit and real-listener tests only. Not yet tried with a real client against a running app, and not reviewed independently.
+     - **Next:** strategy creation.
 12. **Later: the hosted daily version.** Add an end-of-day data provider that declares daily-only capabilities, open sign-up and a shared email provider, all switched on by the hosted profile's defaults (see "Two deployment profiles" above).
 
 Steps 3 and 6 are the big ones. Steps 4, 7 and 9 can overlap with them. Steps 1 and 5 are small but easy to regret skipping: step 1 keeps personal trading running, and step 5 gives numbers that can't be recreated after the fixes.

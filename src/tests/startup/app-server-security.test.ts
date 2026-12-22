@@ -20,7 +20,7 @@ vi.mock("../../providers/schwab/schwab-auth", async (importOriginal) => {
  * The real AppServer on an ephemeral loopback port, so every request arrives from 127.0.0.1 the
  * way a browser or a reverse proxy on this machine would. What tells them apart is the headers.
  */
-const ENV = ["CORS_ORIGINS", "SCHWAB_TOKEN_ROUTE", "SCHWAB_TOKEN_SECRET", "SCHWAB_TOKEN_PORT", "DEPLOYMENT", "JWT_SECRET", "LISTEN_HOST"];
+const ENV = ["CORS_ORIGINS", "SCHWAB_TOKEN_ROUTE", "SCHWAB_TOKEN_SECRET", "SCHWAB_TOKEN_PORT", "DEPLOYMENT", "JWT_SECRET", "LISTEN_HOST", "MCP_HTTP", "MCP_HTTP_SECRET", "MCP_PORT"];
 const saved: Record<string, string | undefined> = {};
 let server: Server;
 let port: number;
@@ -137,6 +137,7 @@ describe("GET /schwab-token", () => {
   });
 
   it("answers a tool on either loopback family when started the default way (LISTEN_HOST=localhost)", async () => {
+    process.env.MCP_HTTP = "false"; // its own listener is tested in mcp-http.test.ts
     const servers = await new AppServer().start(0, settings().listen, 0);
     try {
       for (const server of servers) {

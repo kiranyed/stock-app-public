@@ -19,6 +19,18 @@ Ids come from the list tools: list_groups for group ids, list_strategies for str
 Back tests can take minutes: start_back_test returns a jobId at once; poll get_back_test until it is done or failed.
 The resource ${VARIABLES_URI} describes every indicator variable a filter can use and its params.`;
 
+const LIVE_INSTRUCTIONS = `Live runs are paper trading: they never place real orders. start_runs starts your strategies on a group; pause_run, resume_run and end_run control a run by id. Ending a run is final and drops its open paper positions.`;
+
+const STDIO_INSTRUCTIONS = `This server runs outside the web app, so it can list live runs but not start or control them; the web app's MCP endpoint (MCP_HTTP) can.`;
+
+export interface IMcpServerOptions {
+  /**
+   * Whether this server runs inside the web server, which holds the live runs. Then it adds the
+   * tools that start and control them, and list_runs says whether each run is loaded.
+   */
+  liveRuns?: boolean;
+}
+
 const ok = (data: unknown): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
 });
@@ -42,13 +54,17 @@ export const toolResult = async (fn: () => Promise<unknown>): Promise<CallToolRe
 
 const id = (what: string) => z.number().int().positive().describe(what);
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
+const control = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
 /**
  * The MCP tools and resources, acting for one user. They call the same services as the REST
- * routes, with the same ownership checks. Transport-agnostic: main.ts connects it to stdio.
+ * routes, with the same ownership checks. Transport-agnostic: main.ts connects it to stdio, and
+ * http.ts to Streamable HTTP inside the web server (with `liveRuns`).
  */
-export const createMcpServer = (userId: number, version = "1.0.0"): McpServer => {
-  const server = new McpServer({ name: "stock-app", version }, { instructions: INSTRUCTIONS });
+export const createMcpServer = (userId: number, version = "1.0.0", options: IMcpServerOptions = {}): McpServer => {
+  const { liveRuns = false } = options;
+  const instructions = `${INSTRUCTIONS}\n${liveRuns ? LIVE_INSTRUCTIONS : STDIO_INSTRUCTIONS}`;
+  const server = new McpServer({ name: "stock-app", version }, { instructions });
 
   server.registerTool(
     "list_groups",
@@ -75,20 +91,25 @@ export const createMcpServer = (userId: number, version = "1.0.0"): McpServer =>
     "list_runs",
     {
       title: "List live runs",
-      description:
-        "Your active and paused strategy runs (paper trading), with their strategy, group, status and start time. The status is the database's; this server doesn't run them.",
+      description: liveRuns
+        ? "Your active and paused strategy runs (paper trading), with their strategy, group, status and start time. `loaded` is false for a run the server couldn't load after a restart (e.g. Schwab not signed in): it can only be ended."
+        : "Your active and paused strategy runs (paper trading), with their strategy, group, status and start time. The status is the database's; this server doesn't run them.",
       annotations: readOnly,
     },
     () =>
-      toolResult(async () =>
+      toolResult(async () => {
+        const current = await RunService.listCurrent(userId);
+        if (liveRuns) return current;
         // `loaded` describes the web server's memory, not this process's, so it is left out
-        (await RunService.listCurrent(userId)).map((run) => {
+        return current.map((run) => {
           const copy: Partial<typeof run> = { ...run };
           delete copy.loaded;
           return copy;
-        }),
-      ),
+        });
+      }),
   );
+
+  if (liveRuns) registerRunControls(server, userId);
 
   server.registerTool(
     "list_back_test_results",
@@ -190,4 +211,85 @@ export const createMcpServer = (userId: number, version = "1.0.0"): McpServer =>
   );
 
   return server;
+};
+
+/** The tools that need the live runs, so only a server inside the web server has them. */
+const registerRunControls = (server: McpServer, userId: number) => {
+  const runId = { runId: id("Run id, from list_runs") };
+
+  server.registerTool(
+    "start_runs",
+    {
+      title: "Start live runs",
+      description:
+        "Starts a paper-trading run of each strategy on the group, from the next market minute. No real orders are placed. With alerts, each entry and exit is also sent to the install's alert channels (email or text). Returns the new runs; warming up the indicators can take a while first.",
+      inputSchema: {
+        strategyIds: z.array(id("Strategy id")).min(1).describe("Strategy ids, from list_strategies"),
+        groupId: id("Group id, from list_groups"),
+        alerts: z.boolean().default(false).describe("Send an alert on each entry and exit"),
+      },
+      annotations: { ...control, openWorldHint: true },
+    },
+    ({ strategyIds, groupId, alerts }) =>
+      toolResult(async () => ({
+        runs: await RunService.start(userId, { strategyIds: [...new Set(strategyIds)], groupId, notifyOnEntry: alerts }),
+      })),
+  );
+
+  server.registerTool(
+    "pause_run",
+    {
+      title: "Pause a live run",
+      description: "Pauses an active run: it stops reading bars and alerting, and keeps its open paper positions.",
+      inputSchema: runId,
+      annotations: control,
+    },
+    ({ runId }) =>
+      toolResult(async () => {
+        await RunService.pause(userId, runId);
+        return { runId, status: "paused" };
+      }),
+  );
+
+  server.registerTool(
+    "resume_run",
+    {
+      title: "Resume a paused run",
+      description: "Resumes a paused run from the next market minute.",
+      inputSchema: runId,
+      annotations: control,
+    },
+    ({ runId }) =>
+      toolResult(async () => {
+        await RunService.resume(userId, runId);
+        return { runId, status: "active" };
+      }),
+  );
+
+  server.registerTool(
+    "end_run",
+    {
+      title: "End a live run",
+      description:
+        "Ends an active or paused run for good and drops its open paper positions; its closed trades stay (list_transactions). Also works on a run that isn't loaded.",
+      inputSchema: runId,
+      annotations: { ...control, destructiveHint: true, idempotentHint: true },
+    },
+    ({ runId }) =>
+      toolResult(async () => {
+        await RunService.end(userId, runId);
+        return { runId, status: "ended" };
+      }),
+  );
+
+  server.registerTool(
+    "get_run_vars",
+    {
+      title: "Get a live run's indicator values",
+      description: "The current indicator values of an active or paused run, per symbol.",
+      inputSchema: runId,
+      annotations: readOnly,
+    },
+    ({ runId }) => toolResult(() => RunService.getVars(userId, runId)),
+  );
 };

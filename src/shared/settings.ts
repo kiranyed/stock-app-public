@@ -66,6 +66,15 @@ export interface ISettings {
   port: number;
   /** Loopback-only port for local token clients (`SCHWAB_TOKEN_PORT`), 3002 by default. */
   schwabTokenPort: number;
+  /**
+   * Whether the web server serves MCP over Streamable HTTP (`MCP_HTTP`, true or false), on its own
+   * loopback-only port, to MCP clients on this machine. That server can also start, pause, resume
+   * and end live runs, which the stdio server can't: they live in the web server. On for a
+   * self-hosted copy, off on the hosted site.
+   */
+  mcpHttp: boolean;
+  /** Loopback-only port for the MCP endpoint (`MCP_PORT`), 3003 by default. */
+  mcpPort: number;
 }
 
 const MINUTE = 60_000;
@@ -76,7 +85,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const defaultWorkers = () => Math.min(4, Math.max(1, os.availableParallelism() - 1));
 
 /** What a profile picks. `listenHost` is the `LISTEN_HOST` text it stands for. */
-type IProfileDefaults = Omit<ISettings, "deployment" | "corsOrigins" | "listen" | "port" | "schwabTokenPort"> & { listenHost: string };
+type IProfileDefaults = Omit<ISettings, "deployment" | "corsOrigins" | "listen" | "port" | "schwabTokenPort" | "mcpPort"> & { listenHost: string };
 
 const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
   "self-hosted": () => ({
@@ -87,6 +96,7 @@ const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
     backTestMaxWaitMs: 5 * MINUTE,
     alertDigestMs: 5 * MINUTE,
     schwabTokenRoute: true,
+    mcpHttp: true,
     // the operator's own account, and nobody else's
     signUp: "first-user",
     listenHost: "localhost",
@@ -101,6 +111,8 @@ const DEFAULTS: Record<Deployment, () => IProfileDefaults> = {
     alertDigestMs: 15 * MINUTE,
     // no local tools on a shared server; the operator can still turn it on
     schwabTokenRoute: false,
+    // the MCP server acts for the install's one user; a shared server has many
+    mcpHttp: false,
     // Reachable from the internet, with no email verification yet: "open" would let anyone in,
     // and "first-user" would hand a fresh deploy to whoever finds it first. The operator sets
     // SIGN_UP=first-user to create their own account, then takes it out again.
@@ -203,6 +215,22 @@ const listenAddresses = (name: string, fallback: string): IListenAddress[] => {
   return [...byHost.values()];
 };
 
+/**
+ * Each listener that is turned on needs its own port. 0 (any free port, as in tests) never clashes.
+ * Exported for `AppServer.start`, which can be given other ports than the settings'.
+ */
+export const checkPorts = (ports: Pick<ISettings, "port" | "schwabTokenRoute" | "schwabTokenPort" | "mcpHttp" | "mcpPort">) => {
+  const listeners: [string, number][] = [["PORT", ports.port]];
+  if (ports.schwabTokenRoute) listeners.push(["SCHWAB_TOKEN_PORT", ports.schwabTokenPort]);
+  if (ports.mcpHttp) listeners.push(["MCP_PORT", ports.mcpPort]);
+  for (const [i, [name, port]] of listeners.entries()) {
+    const clash = listeners.slice(0, i).find(([, other]) => port !== 0 && other === port);
+    if (!clash) continue;
+    const enabled = name === "MCP_PORT" ? "MCP_HTTP" : "SCHWAB_TOKEN_ROUTE";
+    throw new Error(`${name} must differ from ${clash[0]} when ${enabled} is enabled`);
+  }
+};
+
 /** The current settings, read from the environment each call. Throws on an invalid value. */
 export const settings = (): ISettings => {
   const deployment = (process.env.DEPLOYMENT?.trim() || "self-hosted") as Deployment;
@@ -225,9 +253,9 @@ export const settings = (): ISettings => {
     listen: listenAddresses("LISTEN_HOST", listenHost),
     port: wholeNumber("PORT", 3001, 65535),
     schwabTokenPort: wholeNumber("SCHWAB_TOKEN_PORT", 3002, 65535),
+    mcpHttp: flag("MCP_HTTP", defaults.mcpHttp),
+    mcpPort: wholeNumber("MCP_PORT", 3003, 65535),
   };
-  if (resolved.schwabTokenRoute && resolved.port !== 0 && resolved.port === resolved.schwabTokenPort) {
-    throw new Error("SCHWAB_TOKEN_PORT must differ from PORT when SCHWAB_TOKEN_ROUTE is enabled");
-  }
+  checkPorts(resolved);
   return resolved;
 };
