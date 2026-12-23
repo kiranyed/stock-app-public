@@ -714,6 +714,18 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
 - **Settings page:**
   - Let the other settings be changed from the page. Each is still an environment variable, so a change means editing `.env` and restarting. The data provider can be switched (below).
   - ~~Show `ALERT_DIGEST_MS`~~ and ~~what the data provider supports~~: done (December 22, 2026).
+- **A page that shows a run's open positions,** using `GET /api/run/positions`.
+- **Needed at scale** (more users, bigger groups, more runs). Fine for one person today:
+  - **Minute bars from a stream instead of polling quotes.** Every minute the app polls quotes in batches of 195 symbols, so the requests grow with the number of symbols and the data-provider rate limits are the first real ceiling (§3 "Scaling").
+  - **Warm-up off the main thread.** Starting a run fetches and computes its history on the web server's main thread (`HistoricalWarmupService`), so a big group's warm-up slows every other request and the live ticks.
+  - **Cancel a back test when its client disconnects.** It keeps a worker busy until it finishes, so abandoned back tests hold up everyone else's.
+  - **A per-run alert limit** (above), so one busy run can't flood the alert channels.
+  - **`start_back_test` should refuse at once when the pool is full** (429 or 503). Today it returns a job id that only shows as `failed` on the first `get_back_test`.
+- **Correctness, at any scale:**
+  - **Early-close days:** on 1 pm closes, runs keep ticking until 4 pm on stale quotes.
+  - **Group edits reach live runs only at the next restart** (see "Close a position whose symbol was later removed" above).
+- **Tests:** spawn the stdio MCP server and check that stdout carries only protocol messages; a client disconnecting during a slow tool; the 413 for an oversized `/mcp` body.
+- **TypeScript 7,** once `ts-loader` supports it (see step 8's dependency cleanup).
 - ~~**Switch the data provider from the app.**~~ **Done (December 22, 2026).** Decided: one provider at a time, the admin switches, and saved strategies are re-checked on a switch.
   - **Admin:** `user.is_admin`, set on the first user at sign-up, and by the migration on the lowest id of an existing database.
   - **The choice:** stored in `app_setting` (`market_data_provider`), overriding `MARKET_DATA_PROVIDER`. `ProviderService.load` reads it at startup in the web server and the MCP server. Back-test workers get the provider's name with each task, so they never use a stale one.
