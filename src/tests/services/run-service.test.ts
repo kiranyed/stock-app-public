@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   (LiveJobRunner.getInstance as Mock).mockReturnValue(runner);
+  runs.getCurrentRunsOn.mockResolvedValue([]);
 });
 
 describe("computeMetrics", () => {
@@ -116,7 +117,54 @@ describe("RunService live runs", () => {
     ]);
     expect(jobs.setUpStrategyRunsLive).toHaveBeenCalledWith(7, [4], 3, { notifyOnEntry: true });
     expect(runner.runJobs).toHaveBeenCalledWith(["job"], group, true);
+    expect(runs.getCurrentRunsOn).toHaveBeenCalledWith([4], 3, "simulation");
+  });
 
+  it("refuses a strategy already running on the group, after the ownership checks, and inserts nothing", async () => {
+    jobs.setUpStrategyRunsLive.mockResolvedValue({ runs: ["job"], group } as never);
+    runs.getCurrentRunsOn.mockResolvedValue([{ id: 41, strategy_id: 4 }]);
+
+    const start = RunService.start(7, { strategyIds: [4, 6], groupId: 3 });
+    await expect(start).rejects.toBeInstanceOf(Error409);
+    await expect(RunService.start(7, { strategyIds: [4, 6], groupId: 3 })).rejects.toThrow(
+      "Already running on this group: strategy 4 (run 41)",
+    );
+    expect(jobs.setUpStrategyRunsLive).toHaveBeenCalledWith(7, [4, 6], 3, undefined);
+    expect(runner.runJobs).not.toHaveBeenCalled();
+  });
+
+  it("doesn't look for current runs when the ownership check fails", async () => {
+    jobs.setUpStrategyRunsLive.mockRejectedValue(new Error404("strategy not found"));
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 3 })).rejects.toBeInstanceOf(Error404);
+    expect(runs.getCurrentRunsOn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second start of the same strategy and group while the first is still warming up", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    jobs.setUpStrategyRunsLive.mockResolvedValue({ runs: ["job"], group } as never);
+    runner.runJobs.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+    const first = RunService.start(7, { strategyIds: [4], groupId: 3 });
+    await vi.waitFor(() => expect(runner.runJobs).toHaveBeenCalledTimes(1));
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 3 })).rejects.toThrow(
+      "Strategy 4 is already being started on this group",
+    );
+    // another group is a different run
+    runner.runJobs.mockResolvedValueOnce([{ id: 12 }]);
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 8 })).resolves.toEqual([{ id: 12 }]);
+
+    finish([{ id: 11 }]);
+    await expect(first).resolves.toEqual([{ id: 11 }]);
+    // once it's done (or failed), the database check takes over
+    runner.runJobs.mockResolvedValueOnce([{ id: 13 }]);
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 3 })).resolves.toEqual([{ id: 13 }]);
+  });
+
+  it("frees the start for a retry when it fails", async () => {
+    jobs.setUpStrategyRunsLive.mockResolvedValue({ runs: ["job"], group } as never);
+    runner.runJobs.mockRejectedValueOnce(new Error("warm-up failed")).mockResolvedValueOnce([{ id: 14 }]);
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 3 })).rejects.toThrow("warm-up failed");
+    await expect(RunService.start(7, { strategyIds: [4], groupId: 3 })).resolves.toEqual([{ id: 14 }]);
   });
 
   it.each([
@@ -198,6 +246,48 @@ describe("RunService live runs", () => {
     await RunService.getRuns(7, [1, 2]);
     expect(runs.getCurrentRuns).toHaveBeenCalledWith(7, "simulation");
     expect(runs.getOwnedRuns).toHaveBeenCalledWith([1, 2], 7);
+  });
+});
+
+describe("RunService.positions", () => {
+  it("lists the open positions of the caller's run, as stored", async () => {
+    runs.getOwnedRun.mockResolvedValue(run({ status: "paused" }));
+    (PaperPositionRepository.forRuns as Mock).mockResolvedValue(
+      new Map([
+        [
+          5,
+          [
+            { run_id: 5, symbol: "DVN", is_long: true, entry_price: 41.5, entry_time: "1798053197843", quantity: 24, screener_key: "s1" },
+            { run_id: 5, symbol: "XOM", is_long: false, entry_price: 110, entry_time: 1798053200000, quantity: 9, screener_key: "s2" },
+          ],
+        ],
+      ]),
+    );
+    await expect(RunService.positions(7, 5)).resolves.toEqual({
+      runId: 5,
+      status: "paused",
+      positions: [
+        { symbol: "DVN", side: "long", quantity: 24, entryPrice: 41.5, entryTime: 1798053197843, screenerId: "s1" },
+        { symbol: "XOM", side: "short", quantity: 9, entryPrice: 110, entryTime: 1798053200000, screenerId: "s2" },
+      ],
+    });
+    expect(runs.getOwnedRun).toHaveBeenCalledWith(5, 7);
+    expect(PaperPositionRepository.forRuns).toHaveBeenCalledWith([5]);
+  });
+
+  it("gives an empty list for a run without positions, such as an ended one", async () => {
+    runs.getOwnedRun.mockResolvedValue(run({ status: "ended" }));
+    (PaperPositionRepository.forRuns as Mock).mockResolvedValue(new Map());
+    await expect(RunService.positions(7, 5)).resolves.toEqual({ runId: 5, status: "ended", positions: [] });
+  });
+
+  it.each([
+    ["someone else's run, or none", undefined],
+    ["a real-money run", { job_type: "real" }],
+  ])("is a 404 for %s, without reading positions", async (_, fields) => {
+    runs.getOwnedRun.mockResolvedValue(fields ? run(fields) : undefined);
+    await expect(RunService.positions(7, 5)).rejects.toBeInstanceOf(Error404);
+    expect(PaperPositionRepository.forRuns).not.toHaveBeenCalled();
   });
 });
 

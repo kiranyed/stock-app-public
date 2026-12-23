@@ -9,6 +9,7 @@ import {
   getCurrentStrategyRuns,
   getRuns,
   getRunVars,
+  getRunPositions,
   pauseSimulation,
   pauseStrategyRun,
   resumeSimulation,
@@ -31,6 +32,7 @@ vi.mock("../../services/run-service", () => ({
     resume: vi.fn(),
     end: vi.fn(),
     getVars: vi.fn(),
+    positions: vi.fn(),
   },
 }));
 
@@ -151,6 +153,20 @@ describe("run routes", () => {
       expect(service.getVars).toHaveBeenCalledWith(7, 5);
       expect((await call(getRunVars, { query: {} })).error).toBeInstanceOf(Error400);
       expect((await call(getRunVars, { query: { runId: "0" } })).error).toBeInstanceOf(Error400);
+    });
+
+    it("gets a run's open positions, for one run id", async () => {
+      service.positions.mockResolvedValue({ runId: 5, status: "active", positions: [] });
+      expect((await call(getRunPositions, { query: { runId: "5" } })).body).toEqual({
+        runId: 5,
+        status: "active",
+        positions: [],
+      });
+      expect(service.positions).toHaveBeenCalledWith(7, 5);
+      expect((await call(getRunPositions, { query: {} })).error).toBeInstanceOf(Error400);
+      expect((await call(getRunPositions, { query: { runId: ["5", "6"] } })).error).toBeInstanceOf(Error400);
+      expect((await call(getRunPositions, { query: { runId: "x" } })).error).toBeInstanceOf(Error400);
+      expect(service.positions).toHaveBeenCalledTimes(1);
     });
   });
 });

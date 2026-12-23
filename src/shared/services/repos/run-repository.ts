@@ -55,6 +55,20 @@ export default class RunRepository {
     );
   }
 
+  /** The active and paused runs of any of `strategyIds` on the group, of one type. */
+  public static getCurrentRunsOn(
+    strategyIds: number[],
+    groupId: number,
+    jobType: JobType,
+  ): Promise<Pick<ILiveJobRunEntity, "id" | "strategy_id">[]> {
+    if (!strategyIds.length) return Promise.resolve([]);
+    return DatabaseAPI.query<Pick<ILiveJobRunEntity, "id" | "strategy_id">>(
+      "select id, strategy_id from live_job where strategy_id in (?) and group_id = ? and job_type = ? " +
+        "and status in ('active', 'paused') order by id",
+      [strategyIds, groupId, jobType],
+    );
+  }
+
   /** Every user's active and paused runs that started before `before`, oldest first. */
   public static getUnfinishedRuns(before: number): Promise<IUnfinishedRun[]> {
     return DatabaseAPI.query<IUnfinishedRun>(

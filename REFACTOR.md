@@ -690,19 +690,27 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
      - The web server serves MCP over stateless Streamable HTTP at `http://localhost:3003/mcp` (`MCP_HTTP`, on for self-hosted, off for hosted and in Docker; `MCP_PORT`). It has its own loopback-only listener, like `/schwab-token`, behind `localToolOnly`, with an optional `MCP_HTTP_SECRET` bearer token.
      - On top of the stdio tools: `start_runs`, `pause_run`, `resume_run`, `end_run` and `get_run_vars`, through `RunService` with the REST routes' ownership checks. `list_runs` keeps `loaded` there.
      - **Tried with a real client: done (December 23, 2026).** The official MCP SDK client, over HTTP against the running app on the dev database with Schwab signed in, during market hours. It listed the tools, created a strategy (a bad one was refused with where the problem is), started a run on it, then listed, paused, resumed and ended it. Each wrong move was refused with a clear message: pausing twice, an unknown run id, resuming an ended run. The run's indicator values were still null a few seconds after the start, before its first live bar.
-     - Not reviewed independently yet.
-   - **Strategy creation: done, basic (December 22, 2026).** `create_strategy`, on both servers, calls `StrategyService.create`, so it gets the app's validation and its error paths. The variable catalog now also describes the screener format, with an example that a test saves through the real validation. Editing and deleting strategies over MCP aren't there yet.
+   - **Strategy creation: done, basic (December 22, 2026).** `create_strategy`, on both servers, calls `StrategyService.create`, so it gets the app's validation and its error paths. The variable catalog now also describes the screener format, with an example that a test saves through the real validation. Editing and deleting followed on December 23, 2026: `update_strategy` and `delete_strategy`, through `StrategyService.update` and `remove`, so an edit keeps unchanged screeners' ids and a strategy with history can't be deleted (409).
+   - **Independent review (December 23, 2026).** No security holes: the loopback, `Origin`/`Sec-Fetch-Site`, `Host` and proxy-header checks hold, the secret is compared in constant time, every tool goes through the services' ownership joins, and only our own 4xx/503 messages reach a client. Findings:
+     - **Fixed:** `start_runs` waits for the warm-up, so a client that timed out and retried could start the same strategy twice on a group, with every alert sent twice. `RunService.start` now refuses (409) a strategy that is active or paused on the group, or still being started there in this process. The REST start gets the same refusal.
+     - **Documented:** the HTTP endpoint needs no secret by default (any local program can use it; `MCP_HTTP_SECRET` is for shared machines), and the stdio server keeps the provider it started with until it's restarted.
+     - **Left:** `start_back_test` returns a job id even when the pool refuses at once (429 or 503); that shows up as `failed` on the first `get_back_test`. Test gaps: nothing spawns the stdio server to check that stdout carries only protocol, nor tests a client disconnecting during a slow tool or the 413 for a large body.
+   - **A run's open positions: done (December 23, 2026).** `RunService.positions` reads `paper_position` for the caller's run (404 for someone else's or a real-money run), served at `GET /api/run/positions?runId=…` and as the `list_positions` tool on both servers. No page shows it yet.
 12. **Later: the hosted daily version.** Add an end-of-day data provider that declares daily-only capabilities, open sign-up and a shared email provider, all switched on by the hosted profile's defaults (see "Two deployment profiles" above).
 
 ### Future functionality (not scheduled)
-- **List a run's open positions:** an API route and an MCP tool, from `paper_position`.
+- ~~**List a run's open positions:** an API route and an MCP tool, from `paper_position`.~~ **Done (December 23, 2026),** see step 11. A page that shows them is still to do.
 - **A per-run limit on how many positions send alerts,** so a busy strategy on a large group can't flood the alert channels.
 - ~~**Close a position whose symbol was later removed from the run's group.**~~ **Done (December 22, 2026).**
   - **How it happened:** a run's symbols are fixed when it loads, and a restart reads the group again. A position in a symbol removed meanwhile never got another bar, so it never closed.
   - **Now:** at load, `StrategySimulation.closeOutsideGroup` finds such positions. That run alone keeps getting bars for those symbols, and each position closes at its next bar with the reason `symbol-removed`, which shows in the exit alert. The strategy never sees those symbols, so it can't enter them again.
   - A symbol that fails `isSymbol` can't be fetched, so its position is dropped with a log line, and its buying power is given back.
   - An edit to a group while its runs are live still reaches them only at the next restart.
-- **Edit and delete strategies over MCP.**
+- ~~**Edit and delete strategies over MCP.**~~ **Done (December 23, 2026),** see step 11.
+- **Alerts:**
+  - An alert history page or API. Today an alert is sent and nothing lets you look back at it.
+  - SMTP as an alternative to Mailgun.
+  - Per-user recipients, unsubscribe links and bounce handling, for the hosted profile (PRODUCTION-READINESS.md §1.3).
 - **Settings page:**
   - Let the other settings be changed from the page. Each is still an environment variable, so a change means editing `.env` and restarting. The data provider can be switched (below).
   - ~~Show `ALERT_DIGEST_MS`~~ and ~~what the data provider supports~~: done (December 22, 2026).

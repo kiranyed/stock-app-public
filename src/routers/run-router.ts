@@ -88,6 +88,13 @@ const getRunVars = handle(async (req, res) => {
   res.status(StatusCodes.OK).json(await RunService.getVars(userOf(req), parseId(runId, "runId")));
 });
 
+/** GET /positions?runId=1 → { runId, status, positions: the run's open paper positions } */
+const getRunPositions = handle(async (req, res) => {
+  const { runId } = req.query;
+  if (runId === undefined || Array.isArray(runId)) throw new Error400("one runId must be specified");
+  res.status(StatusCodes.OK).json(await RunService.positions(userOf(req), parseId(runId, "runId")));
+});
+
 /** GET /back-test-results?groupId=1[&strategyId=2…] */
 const getBacktestResults = handle(async (req, res) => {
   const { groupId, strategyId } = req.query;
@@ -123,6 +130,7 @@ router.patch("/resume-strategy-run", resumeStrategyRun);
 router.patch("/end-strategy-run", endStrategyRun);
 router.get("/get-runs", getRuns);
 router.get("/vars", getRunVars);
+router.get("/positions", getRunPositions);
 router.get("/back-test-results", getBacktestResults);
 
 export {
@@ -139,6 +147,7 @@ export {
   getCurrentStrategyRuns,
   getRuns,
   getRunVars,
+  getRunPositions,
   getBacktestResults,
 };
 

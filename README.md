@@ -168,15 +168,16 @@ Add it to Claude Code (from the app's folder):
 
     claude mcp add stock-app -- npm run --silent --prefix "$PWD" mcp
 
-`--silent` matters: stdout carries the protocol, and npm otherwise prints a banner there. After `npm run build`, `node build/mcp/main.js` (run from the app's folder) starts it without ts-node.
+`--silent` matters: stdout carries the protocol, and npm otherwise prints a banner there. It reads the data provider when it starts, so restart it (in Claude Code, `/mcp` and reconnect) after the admin switches providers in the app. After `npm run build`, `node build/mcp/main.js` (run from the app's folder) starts it without ts-node.
 
 Tools:
 - `list_groups`, `list_strategies`, `list_runs`, `list_back_test_results`, `list_transactions`: read only.
+- `list_positions` shows a run's open paper positions (symbol, long or short, quantity, entry price and time). The app's API has the same at `GET /api/run/positions?runId=…`.
 - `start_back_test` returns a job id at once; `get_back_test` gives its status and, when done, each strategy's trades, win rate, return and drawdown; `list_back_test_jobs` lists them. They run on this process's own back-test workers (the `BACKTEST_*` settings apply), and the results are saved like back tests run in the app. Jobs are kept in memory: an hour after they finish, and not across restarts.
 - `describe_variables`, also the resource `stock-app://variables`: every indicator variable a filter can use, its params, and the filter and screener formats.
-- `create_strategy` saves a new strategy, checked the same way as one saved in the app.
+- `create_strategy` saves a new strategy, checked the same way as one saved in the app. `update_strategy` replaces one (send the whole strategy), and `delete_strategy` deletes one that has never had a run or a saved back test.
 - Over HTTP only:
-  - `start_runs` starts paper runs of strategies on a group, optionally with alerts.
+  - `start_runs` starts paper runs of strategies on a group, optionally with alerts. A strategy already active or paused on that group is refused, so a retry after a slow warm-up doesn't start it twice. The app's start button gets the same refusal.
   - `pause_run`, `resume_run` and `end_run` take a run id. Ending a run drops its open paper positions; it also works on a run that isn't loaded.
   - `get_run_vars` shows a run's current indicator values.
   - `list_runs` also says whether each run is `loaded`. Over stdio it shows only the status from the database.

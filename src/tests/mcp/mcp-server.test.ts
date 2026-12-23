@@ -15,7 +15,7 @@ import type { Mocked } from "vitest";
 // Factories, not automocks: an automock loads the real module and everything it imports
 // (database, providers, workers).
 vi.mock("../../services/group-service", () => ({ GroupService: { list: vi.fn() } }));
-vi.mock("../../services/strategy-service", () => ({ StrategyService: { list: vi.fn(), create: vi.fn() } }));
+vi.mock("../../services/strategy-service", () => ({ StrategyService: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() } }));
 vi.mock("../../services/run-service", () => ({
   RunService: {
     listCurrent: vi.fn(),
@@ -25,6 +25,7 @@ vi.mock("../../services/run-service", () => ({
     resume: vi.fn(),
     end: vi.fn(),
     getVars: vi.fn(),
+    positions: vi.fn(),
   },
 }));
 vi.mock("../../services/transaction-service", () => ({ TransactionService: { list: vi.fn() } }));
@@ -75,9 +76,10 @@ describe("MCP server", () => {
         "start_back_test",
         "get_back_test",
         "list_back_test_jobs",
+        "list_positions",
       ]),
     );
-    const writes = ["start_back_test", "create_strategy"];
+    const writes = ["start_back_test", "create_strategy", "update_strategy", "delete_strategy"];
     for (const name of names.filter((n) => !writes.includes(n))) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
     }
@@ -204,6 +206,50 @@ describe("MCP server", () => {
     expect((await call("create_strategy", { name: "Dip", screeners: [{}] })).isError).toBe(true);
     expect((await call("create_strategy", { name: "Dip", period: 5, screeners: [] })).isError).toBe(true);
     expect(strategies.create).not.toHaveBeenCalled();
+  });
+
+  it("update_strategy replaces the user's strategy and says which one", async () => {
+    strategies.update.mockResolvedValue({ id: 21, name: "Dip 2" } as never);
+    const screeners = [{ buySellFilters: { enter: { filters: [], connectors: [] }, exit: { filters: [], connectors: [] } } }];
+    const result = await call("update_strategy", { strategyId: 21, name: "Dip 2", period: 5, screeners });
+    expect(strategies.update).toHaveBeenCalledWith(USER, 21, { name: "Dip 2", description: "", period: 5, screeners });
+    expect(json(result)).toEqual({ id: 21, name: "Dip 2", updated: true });
+    const tool = (await client.listTools()).tools.find((t) => t.name === "update_strategy");
+    expect(tool?.annotations?.destructiveHint).toBe(true);
+  });
+
+  it("update_strategy passes the service's refusals through, and needs a strategy id", async () => {
+    strategies.update.mockRejectedValue(new Error404("strategy not found"));
+    const screeners = [{ buySellFilters: {} }];
+    const result = await call("update_strategy", { strategyId: 99, name: "X", period: 5, screeners });
+    expect(result).toMatchObject({ isError: true, content: [{ text: "strategy not found" }] });
+    expect((await call("update_strategy", { name: "X", period: 5, screeners })).isError).toBe(true);
+    expect(strategies.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("delete_strategy deletes the user's strategy, and passes a refusal for one with history through", async () => {
+    strategies.remove.mockResolvedValueOnce(undefined);
+    expect(json(await call("delete_strategy", { strategyId: 21 }))).toEqual({ id: 21, deleted: true });
+    expect(strategies.remove).toHaveBeenCalledWith(USER, [21]);
+
+    strategies.remove.mockRejectedValueOnce(new Error409("Can't delete: strategy 22 has 1 run."));
+    expect(await call("delete_strategy", { strategyId: 22 })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("Can't delete") }],
+    });
+    const tool = (await client.listTools()).tools.find((t) => t.name === "delete_strategy");
+    expect(tool?.annotations?.destructiveHint).toBe(true);
+  });
+
+  it("list_positions gives a run's open positions, on either server", async () => {
+    const held = { runId: 5, status: "active", positions: [{ symbol: "DVN", side: "long" }] };
+    runs.positions.mockResolvedValue(held as never);
+    expect(json(await call("list_positions", { runId: 5 }))).toEqual(held);
+    expect(runs.positions).toHaveBeenCalledWith(USER, 5);
+    runs.positions.mockRejectedValue(new Error404("simulation run not found"));
+    expect(await call("list_positions", { runId: 6 })).toMatchObject({ isError: true });
+    expect((await call("list_positions", { runId: 0 })).isError).toBe(true);
+    expect(runs.positions).toHaveBeenCalledTimes(2);
   });
 
   it("has no run controls outside the web server, and says so", async () => {

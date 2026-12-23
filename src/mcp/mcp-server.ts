@@ -15,7 +15,8 @@ export const VARIABLES_URI = "stock-app://variables";
 const INTERNAL_ERROR = "Internal server error";
 
 const INSTRUCTIONS = `Stock strategy app: stock groups (lists of symbols), strategies (entry and exit filters on indicators), back tests of a strategy on a group, and live runs that alert on signals.
-To make a strategy, read describe_variables, then call create_strategy.
+To make a strategy, read describe_variables, then call create_strategy; update_strategy and delete_strategy change or remove one.
+list_positions shows what a run holds.
 Ids come from the list tools: list_groups for group ids, list_strategies for strategy ids, list_runs for run ids. Times are Unix milliseconds.
 Back tests can take minutes: start_back_test returns a jobId at once; poll get_back_test until it is done or failed.
 The resource ${VARIABLES_URI} describes every indicator variable a filter can use and its params.`;
@@ -54,6 +55,17 @@ export const toolResult = async (fn: () => Promise<unknown>): Promise<CallToolRe
 };
 
 const id = (what: string) => z.number().int().positive().describe(what);
+
+/** A strategy's fields, for create_strategy and update_strategy. */
+const strategyFields = {
+  name: z.string().describe("Up to 50 characters"),
+  description: z.string().default("").describe("Up to 200 characters"),
+  period: z.number().int().describe("Minutes per bar: 1, 5, 10, 30, 60 or 1440 (a day)"),
+  screeners: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1)
+    .describe("1 to 20 screeners, in the format describe_variables gives"),
+};
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 const control = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
@@ -93,18 +105,42 @@ export const createMcpServer = (userId: number, version = "1.0.0", options: IMcp
     {
       title: "Create a strategy",
       description: `Saves a new strategy and returns its id. The variables, the filter format and the screener format are in describe_variables (or ${VARIABLES_URI}): read it first. The strategy is checked the same way as one saved in the app, and a problem is reported with where it is (e.g. screeners[0].buySellFilters.enter.filters[1].operator).`,
-      inputSchema: {
-        name: z.string().describe("Up to 50 characters"),
-        description: z.string().default("").describe("Up to 200 characters"),
-        period: z.number().int().describe("Minutes per bar: 1, 5, 10, 30, 60 or 1440 (a day)"),
-        screeners: z
-          .array(z.record(z.string(), z.unknown()))
-          .min(1)
-          .describe("1 to 20 screeners, in the format describe_variables gives"),
-      },
+      inputSchema: strategyFields,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     (input) => toolResult(() => StrategyService.create(userId, input)),
+  );
+
+  server.registerTool(
+    "update_strategy",
+    {
+      title: "Edit a strategy",
+      description:
+        "Replaces one of your strategies with the name, description, period and screeners given (send the whole strategy, as list_strategies shows it, with your changes). It's checked like create_strategy. A screener that is unchanged keeps its id, so open positions it entered stay with it. A run already going keeps the version it started with until it's started again or the server restarts.",
+      inputSchema: { strategyId: id("Strategy id, from list_strategies"), ...strategyFields },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ strategyId, ...input }) =>
+      toolResult(async () => {
+        const { id: saved, name } = await StrategyService.update(userId, strategyId, input);
+        return { id: saved, name, updated: true };
+      }),
+  );
+
+  server.registerTool(
+    "delete_strategy",
+    {
+      title: "Delete a strategy",
+      description:
+        "Deletes one of your strategies for good. Refused if it has ever had a live run or a saved back-test result: that history is kept, so such a strategy stays.",
+      inputSchema: { strategyId: id("Strategy id, from list_strategies") },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    ({ strategyId }) =>
+      toolResult(async () => {
+        await StrategyService.remove(userId, [strategyId]);
+        return { id: strategyId, deleted: true };
+      }),
   );
 
   server.registerTool(
@@ -130,6 +166,18 @@ export const createMcpServer = (userId: number, version = "1.0.0", options: IMcp
   );
 
   if (liveRuns) registerRunControls(server, userId);
+
+  server.registerTool(
+    "list_positions",
+    {
+      title: "List a run's open positions",
+      description:
+        "The open paper positions of one of your runs: symbol, long or short, quantity, entry price, entry time (Unix ms) and the id of the screener that entered it. An ended run has none.",
+      inputSchema: { runId: id("Run id, from list_runs") },
+      annotations: readOnly,
+    },
+    ({ runId }) => toolResult(() => RunService.positions(userId, runId)),
+  );
 
   server.registerTool(
     "list_back_test_results",

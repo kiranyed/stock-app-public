@@ -31,6 +31,20 @@ export interface IStartRunRequest {
   notifyOnEntry?: boolean;
 }
 
+/** A run's open paper positions. `entryTime` is Unix ms. */
+export interface IRunPositions {
+  runId: number;
+  status: string;
+  positions: {
+    symbol: string;
+    side: "long" | "short";
+    quantity: number;
+    entryPrice: number;
+    entryTime: number;
+    screenerId: string;
+  }[];
+}
+
 /** Trade count, win rate and return (all percentages) for one back test. */
 export const computeMetrics = (result: IGainTotal) => {
   const gains = result.gains || [];
@@ -133,16 +147,42 @@ export class RunService {
     return BacktestResultRepository.getCompletedByGroup(userId, groupId, strategyIds);
   }
 
-  /** Starts live runs of the user's strategies on the user's group. */
+  /** "strategyId:groupId" of the starts in progress in this process, so two can't race past the check. */
+  private static starting = new Set<string>();
+
+  /**
+   * Starts live runs of the user's strategies on the user's group. A strategy that already has
+   * an active or paused run on the group is a 409, so a retried or doubled start (a client that
+   * timed out during the warm-up, a double click) doesn't run it twice and send every alert twice.
+   */
   static async start(userId: number, request: IStartRunRequest): Promise<ILiveJobRunEntity[]> {
-    const options = request.notifyOnEntry ? { notifyOnEntry: true } : undefined;
-    const { runs, group } = await ScreenerJobService.setUpStrategyRunsLive(
-      userId,
-      request.strategyIds,
-      request.groupId,
-      options,
-    );
-    return LiveJobRunner.getInstance().runJobs(runs, group, Boolean(options?.notifyOnEntry));
+    const strategyIds = [...new Set(request.strategyIds)];
+    const keys = strategyIds.map((id) => `${id}:${request.groupId}`);
+    const busy = strategyIds.filter((_, i) => this.starting.has(keys[i]));
+    if (busy.length) {
+      throw new Error409(`Strategy ${busy.join(", ")} is already being started on this group`);
+    }
+    keys.forEach((key) => this.starting.add(key));
+    try {
+      const options = request.notifyOnEntry ? { notifyOnEntry: true } : undefined;
+      const { runs, group } = await ScreenerJobService.setUpStrategyRunsLive(
+        userId,
+        strategyIds,
+        request.groupId,
+        options,
+      );
+      // after the ownership checks, so a 409 never says anything about someone else's runs
+      const current = await RunRepository.getCurrentRunsOn(strategyIds, request.groupId, "simulation");
+      if (current.length) {
+        const which = current.map((r) => `strategy ${r.strategy_id} (run ${r.id})`).join(", ");
+        throw new Error409(
+          `Already running on this group: ${which}. Pause, resume or end that run instead of starting another`,
+        );
+      }
+      return await LiveJobRunner.getInstance().runJobs(runs, group, Boolean(options?.notifyOnEntry));
+    } finally {
+      keys.forEach((key) => this.starting.delete(key));
+    }
   }
 
   /** The user's active and paused runs. `loaded` is false for a run this server isn't running (yet). */
@@ -251,6 +291,28 @@ export class RunService {
       : undefined;
     if (!run) throw new Error404(`No active or paused run found for id ${runId}`);
     return { runId, vars: run.getVars() };
+  }
+
+  /**
+   * The open paper positions of the caller's run, as last stored (`paper_position`). An ended
+   * run has none: ending it drops them.
+   */
+  static async positions(userId: number, runId: number): Promise<IRunPositions> {
+    const run = await RunRepository.getOwnedRun(runId, userId);
+    if (!run || run.job_type !== "simulation") throw new Error404("simulation run not found");
+    const rows = (await PaperPositionRepository.forRuns([runId])).get(runId) ?? [];
+    return {
+      runId,
+      status: run.status,
+      positions: rows.map((p) => ({
+        symbol: p.symbol,
+        side: p.is_long ? "long" : "short",
+        quantity: p.quantity,
+        entryPrice: p.entry_price,
+        entryTime: Number(p.entry_time),
+        screenerId: p.screener_key,
+      })),
+    };
   }
 
   private static async transition(userId: number, id: number, action: keyof typeof TRANSITIONS) {
