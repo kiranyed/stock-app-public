@@ -80,6 +80,18 @@ describe("StrategyScheduler", () => {
     expect(ranAt()).toEqual([etTime("2026-11-23", "15:59")]);
   });
 
+  it("stops at 13:00 Eastern on an early close, with 12:59 its last minute", async () => {
+    startBefore("2026-12-24", "12:58");
+    await advanceMinutes(4);
+    expect(ranAt()).toEqual([etTime("2026-12-24", "12:58"), etTime("2026-12-24", "12:59")]);
+
+    scheduler.stopAll();
+    run.mockClear();
+    startBefore("2026-12-24", "15:30");
+    await advanceMinutes(3);
+    expect(ranAt()).toEqual([]);
+  });
+
   it.each([
     ["standard time", "2026-03-06"],
     ["daylight time", "2026-03-09"],

@@ -234,7 +234,76 @@ export class RunService {
     }
   }
 
-  private static async restoreGroup(rows: IUnfinishedRun[]) {
+  /** The group reloads in progress, so a second edit's reload waits for the first. */
+  private static groupReloads = new Map<number, Promise<void>>();
+
+  /**
+   * After a group's symbols change, reloads its loaded runs the way a restart does, so they use
+   * the new symbols now instead of at the next restart: each is taken out of memory (its row
+   * stays active or paused), its queued position writes land, and it's loaded again from the
+   * database with its open positions. Added symbols are warmed up, and a position in a removed
+   * symbol is closed at its next bar (`closeOutsideGroup`).
+   * - A run still warming up (just started, or restored) finishes loading first, then reloads.
+   * - While a run reloads it misses the minutes its warm-up takes, as after a restart.
+   * - If the reload fails (e.g. Schwab not signed in), its runs are left unloaded (`loaded: false`),
+   *   as a restart would leave them.
+   * Reloads of one group run one after another. Never rejects; failures are logged.
+   */
+  static reloadGroup(groupId: number): Promise<void> {
+    const previous = this.groupReloads.get(groupId) ?? Promise.resolve();
+    const next = previous.then(() =>
+      this.reloadGroupNow(groupId).catch((err) =>
+        console.error(`[group edit] could not reload the runs on group ${groupId}`, redactError(err)),
+      ),
+    );
+    this.groupReloads.set(groupId, next);
+    void next.then(() => {
+      if (this.groupReloads.get(groupId) === next) this.groupReloads.delete(groupId);
+    });
+    return next;
+  }
+
+  private static async reloadGroupNow(groupId: number) {
+    const runner = LiveJobRunner.getInstance();
+    await runner.whenLoaded((await RunRepository.getCurrentRunsOnGroup(groupId)).map((row) => row.id));
+    // read again: runs may have started, ended or loaded meanwhile
+    const ids = (await RunRepository.getCurrentRunsOnGroup(groupId))
+      .filter((row) => row.owner_id !== null && runner.getJobByRunId(row.id))
+      .map((row) => row.id);
+    if (!ids.length) return;
+    // an end from here on is caught by the runner, so the reload doesn't bring the run back
+    runner.markReloading(ids);
+    try {
+      // all out first, with no await between, so none can be paused or resumed half-way
+      const unloaded = ids.map((id) => runner.unload(id));
+      for (const job of unloaded) {
+        // its last entries and exits are in paper_position before it's read back
+        if (job instanceof StrategySimulation) await job.flushWrites();
+      }
+      // fresh status: a run ended meanwhile isn't loaded again, and a paused one loads paused
+      const wanted = new Set(ids);
+      const byOwner = new Map<number, IUnfinishedRun[]>();
+      for (const row of await RunRepository.getCurrentRunsOnGroup(groupId)) {
+        if (!wanted.has(row.id) || row.owner_id === null) continue;
+        byOwner.set(row.owner_id, [...(byOwner.get(row.owner_id) ?? []), row]);
+      }
+      // one owner at a time, as after a restart, so one owner's runs can't end another's
+      for (const rows of byOwner.values()) {
+        try {
+          await this.restoreGroup(rows, "[group edit]");
+        } catch (err) {
+          console.error(
+            `[group edit] could not reload runs ${rows.map((r) => r.id).join(", ")} on group ${groupId}; left unloaded`,
+            redactError(err),
+          );
+        }
+      }
+    } finally {
+      runner.doneReloading(ids);
+    }
+  }
+
+  private static async restoreGroup(rows: IUnfinishedRun[], label = "[restore]") {
     const userId = rows[0].owner_id as number;
     const ids = rows.map((row) => row.id);
     let setup;
@@ -244,7 +313,7 @@ export class RunService {
       // a missing strategy or group, or a group with nothing to run on, won't fix itself
       if (!(err instanceof Error404 || err instanceof NoValidSymbolsError)) throw err;
       await RunRepository.endRuns(ids);
-      console.warn(`[restore] ended runs ${ids.join(", ")}: ${err.message}`);
+      console.warn(`${label} ended runs ${ids.join(", ")}: ${err.message}`);
       return;
     }
 
@@ -264,7 +333,7 @@ export class RunService {
     }
     const pausedIds = new Set(rows.filter((row) => row.status === "paused").map((row) => row.id));
     await LiveJobRunner.getInstance().restoreJobs(jobs, setup.group, pausedIds);
-    console.log(`[restore] reloaded runs ${ids.join(", ")} on group ${setup.group.id}`);
+    console.log(`${label} reloaded runs ${ids.join(", ")} on group ${setup.group.id}`);
   }
 
   /** The user's runs among `ids`; others' are left out. */
@@ -326,6 +395,9 @@ export class RunService {
     const runner = LiveJobRunner.getInstance();
     // ending always works, so a run that never loaded can be cleaned up
     if (action !== "end" && !runner.getJobByRunId(id)) {
+      if (this.groupReloads.has(run.group_id)) {
+        throw new Error409(`Run ${id} is reloading after its group changed; try again in a moment`);
+      }
       throw new Error409(`Run ${id} isn't loaded on this server; end it and start it again`);
     }
     if (!(await RunRepository.setStatus(id, from, to))) throw refuse();

@@ -4,9 +4,13 @@ import Error409 from "../../errors/error-409";
 import { GroupService, parseSymbols } from "../../services/group-service";
 import { parseId } from "../../services/parse";
 import StockGroupRepository from "../../shared/services/repos/stock-group-repository";
+import RunRepository from "../../shared/services/repos/run-repository";
+import { RunService } from "../../services/run-service";
 import type { Mocked } from "vitest";
 
 vi.mock("../../shared/services/repos/stock-group-repository");
+vi.mock("../../shared/services/repos/run-repository");
+vi.mock("../../services/run-service", () => ({ RunService: { reloadGroup: vi.fn() } }));
 
 const repo = StockGroupRepository as Mocked<typeof StockGroupRepository>;
 const row = (id: number, symbols: unknown) =>
@@ -48,14 +52,63 @@ describe("GroupService", () => {
   });
 
   it("updates only the user's own group, and says 404 otherwise", async () => {
-    repo.updateGroup.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    repo.getOwnedGroup.mockResolvedValueOnce([row(3, '["A"]')]).mockResolvedValueOnce([]);
+    repo.updateGroup.mockResolvedValueOnce(1);
     await expect(GroupService.update(7, 3, { name: "New", symbols: ["A"] })).resolves.toEqual({
       id: 3,
       name: "New",
       symbols: ["A"],
     });
+    expect(repo.getOwnedGroup).toHaveBeenCalledWith(3, 7);
     expect(repo.updateGroup).toHaveBeenCalledWith(3, 7, "New", ["A"]);
     await expect(GroupService.update(7, 4, { name: "New", symbols: ["A"] })).rejects.toBeInstanceOf(Error404);
+    expect(repo.updateGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a 404 when the group goes between the read and the update", async () => {
+    repo.getOwnedGroup.mockResolvedValueOnce([row(3, '["A"]')]);
+    repo.updateGroup.mockResolvedValueOnce(0);
+    await expect(GroupService.update(7, 3, { name: "New", symbols: ["B"] })).rejects.toBeInstanceOf(Error404);
+    expect(RunService.reloadGroup).not.toHaveBeenCalled();
+  });
+
+  describe("live runs on an edited group", () => {
+    const runs = RunRepository as Mocked<typeof RunRepository>;
+    beforeEach(() => repo.updateGroup.mockResolvedValue(1));
+
+    it.each([
+      ["a symbol added", ["A", "B", "C"]],
+      ["a symbol removed", ["A"]],
+      ["a symbol's case changed", ["A", "b"]],
+    ])("reloads them when the symbols change: %s", async (_, symbols) => {
+      repo.getOwnedGroup.mockResolvedValueOnce([row(3, '["A","B"]')]);
+      await GroupService.update(7, 3, { name: "G3", symbols });
+      expect(RunService.reloadGroup).toHaveBeenCalledWith(3);
+    });
+
+    it.each([
+      ["only the name changed", "Renamed", ["A", "B"]],
+      ["the same symbols reordered or padded", "G3", [" B ", "A"]],
+    ])("leaves them alone when %s", async (_, name, symbols) => {
+      repo.getOwnedGroup.mockResolvedValueOnce([row(3, ["A", "B"])]);
+      await GroupService.update(7, 3, { name, symbols });
+      expect(RunService.reloadGroup).not.toHaveBeenCalled();
+    });
+
+    it("refuses to empty a group that has runs, and saves nothing", async () => {
+      repo.getOwnedGroup.mockResolvedValueOnce([row(3, '["A"]')]);
+      runs.getCurrentRunsOnGroup.mockResolvedValueOnce([{ id: 9 }] as never);
+      await expect(GroupService.update(7, 3, { name: "G3", symbols: [] })).rejects.toBeInstanceOf(Error409);
+      expect(repo.updateGroup).not.toHaveBeenCalled();
+      expect(RunService.reloadGroup).not.toHaveBeenCalled();
+    });
+
+    it("lets a group without runs be emptied", async () => {
+      repo.getOwnedGroup.mockResolvedValueOnce([row(3, '["A"]')]);
+      runs.getCurrentRunsOnGroup.mockResolvedValueOnce([]);
+      await expect(GroupService.update(7, 3, { name: "G3", symbols: [] })).resolves.toMatchObject({ symbols: [] });
+      expect(repo.updateGroup).toHaveBeenCalledWith(3, 7, "G3", []);
+    });
   });
 
   it("gets a group only for its owner", async () => {

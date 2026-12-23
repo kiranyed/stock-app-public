@@ -6,6 +6,7 @@ import { IFilter } from "../types/strategy-types";
 import { IStockDataBackTest } from "../types/data-processing-types";
 import { MarketDataProvider } from "../providers/market-data-provider";
 import { createMarketDataProvider } from "../providers/market-data";
+import { easternDayKey } from "../shared/market-calendar";
 
 export class BackTestHelper {
   constructor(
@@ -196,20 +197,22 @@ export class BackTestHelper {
             const timeAgoInMillis =
               timeAgo * periodLength * CONSTANTS.MILLIS_IN_MINUTE;
             const isFuture = timeAgo < 0;
+            const target = scenario.time - timeAgoInMillis;
+            // daily candles sit at the session's last minute, which an early close moves to
+            // 12:59, so they're matched by trading date; intraday ones by their exact time
+            const key: (t: number) => string | number =
+              periodLength >= PeriodType.DAY ? easternDayKey : (t) => t;
             let i = 0;
             while (
               candles[idx - i] &&
               (isFuture
-                ? candles[idx - i].datetime + timeAgoInMillis < scenario.time
-                : candles[idx - i].datetime + timeAgoInMillis > scenario.time)
+                ? key(candles[idx - i].datetime) < key(target)
+                : key(candles[idx - i].datetime) > key(target))
             ) {
               i += isFuture ? -1 : 1;
             }
 
-            if (
-              candles[idx - i] &&
-              candles[idx - i].datetime + timeAgoInMillis === scenario.time
-            ) {
+            if (candles[idx - i] && key(candles[idx - i].datetime) === key(target)) {
               const comparePrice = candles[idx - i].close;
               let val;
               val =

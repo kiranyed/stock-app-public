@@ -143,4 +143,66 @@ describe("LiveJobRunner", () => {
       expect(masters[masters.length - 1].addJobs).toHaveBeenCalledWith([holding, other], group, warmed, [], new Map([[holding, ["GONE"]]]));
     });
   });
+
+  describe("reloading a group's runs", () => {
+    it("whenLoaded waits for a run still warming up, and not for others", async () => {
+      let finish: (engine: IndicatorEngine) => void = () => undefined;
+      (HistoricalWarmupService.warm as Mock).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      const loading = runner.restoreJobs([job(31, 2)], group, new Set());
+
+      let done = false;
+      const waiting = runner.whenLoaded([31, 99]).then(() => (done = true));
+      await Promise.resolve();
+      expect(done).toBe(false);
+      await expect(runner.whenLoaded([99])).resolves.toBeUndefined();
+
+      finish(warmed);
+      await loading;
+      await waiting;
+      expect(done).toBe(true);
+      // and once it's loaded, there's nothing to wait for
+      await expect(runner.whenLoaded([31])).resolves.toBeUndefined();
+    });
+
+    it("whenLoaded also settles when the warm-up fails", async () => {
+      (HistoricalWarmupService.warm as Mock).mockRejectedValueOnce(new Error("no data"));
+      const loading = runner.restoreJobs([job(32, 2)], group, new Set()).catch(() => undefined);
+      await expect(runner.whenLoaded([32])).resolves.toBeUndefined();
+      await loading;
+    });
+
+    it("an end between markReloading and the load keeps the run from coming back", async () => {
+      runner.markReloading([51]);
+      runner.endStrategy(51);
+      await runner.restoreJobs([job(51, 2)], group, new Set());
+      expect(masters.every((m) => !m.addJobs.mock.calls.length)).toBe(true);
+      runner.doneReloading([51]);
+      // the mark is gone: a later load of the same id isn't dropped
+      await runner.restoreJobs([job(51, 2)], group, new Set());
+      expect(masters[masters.length - 1].addJobs).toHaveBeenCalledTimes(1);
+    });
+
+    it("doneReloading forgets an end caught for a run that wasn't loaded again", async () => {
+      runner.markReloading([52]);
+      runner.endStrategy(52);
+      runner.doneReloading([52]);
+      await runner.restoreJobs([job(52, 2)], group, new Set());
+      expect(masters[masters.length - 1].addJobs).toHaveBeenCalledTimes(1);
+    });
+
+    it("unload takes a loaded run out of the master job without ending its row", async () => {
+      const held = job(41, 2);
+      await runner.restoreJobs([held], group, new Set());
+      const master = masters[masters.length - 1] as FakeMaster & { jobs: ILiveStockScreenerJob[]; pausedJobs: ILiveStockScreenerJob[] };
+      master.jobs = master.held;
+      master.pausedJobs = [];
+
+      expect(runner.unload(41)).toBe(held);
+      expect(master.end).toHaveBeenCalledWith(41, "unloaded to reload its group");
+      expect(RunRepository.endRuns).not.toHaveBeenCalled();
+      expect(RunRepository.setStatus).not.toHaveBeenCalled();
+      expect(runner.unload(42)).toBeUndefined();
+      expect(master.end).toHaveBeenCalledTimes(1);
+    });
+  });
 });

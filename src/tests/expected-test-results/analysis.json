@@ -3,7 +3,8 @@
     "time": 1709845140000,
     "symbol": "NVDA",
     "price": 92.669,
-    "percentchange4": 12.63
+    "percentchange4": 12.63,
+    "percentchange-5": -0.82
   },
   {
     "time": 1710964740000,
@@ -242,7 +243,7 @@
     "percentchange4": 17.77
   },
   {
-    "time": 1720036740000,
+    "time": 1720025940000,
     "symbol": "TSLA",
     "price": 246.39,
     "percentchange4": 24.8,
@@ -493,7 +494,8 @@
     "time": 1730318340000,
     "symbol": "GOOGL",
     "price": 174.46,
-    "percentchange4": 7.21
+    "percentchange4": 7.21,
+    "percentchange-5": -2.99
   },
   {
     "time": 1730926740000,
@@ -685,7 +687,7 @@
     "percentchange4": 7.12
   },
   {
-    "time": 1735073940000,
+    "time": 1735063140000,
     "symbol": "NVDA",
     "price": 140.22,
     "percentchange4": 8.77

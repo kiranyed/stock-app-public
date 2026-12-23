@@ -677,6 +677,43 @@ describe("BackTestHelper", () => {
     });
   });
 
+  describe("collectData on daily candles", () => {
+    /** A daily candle at `hhmm` Eastern; `-04:00` and `-05:00` are passed per date. */
+    const day = (iso: string, close: number) => ({ open: close, close, datetime: Date.parse(iso), high: 0, low: 0, volume: 0 });
+    const lookAhead = (candles: ReturnType<typeof day>[], index: number, timeAgo: string) => {
+      backTestHelper.candleData = {
+        [PeriodType.DAY]: { TSLA: { symbol: "TSLA", candles, empty: false, index } },
+      };
+      const [row] = backTestHelper.collectData(
+        [{ symbol: "TSLA", price: candles[index].close, time: candles[index].datetime, variableValues: {} }],
+        PeriodType.DAY,
+        [{ varName: "percentchange", operator: "<", compareVal: "0", timeAgo }],
+      );
+      return row[`percentchange${timeAgo}`];
+    };
+
+    it("finds the day five days on when either day closed early (12:59)", () => {
+      const candles = [
+        day("2024-06-28T15:59:00-04:00", 100),
+        day("2024-07-03T12:59:00-04:00", 110), // early close
+        day("2024-07-08T15:59:00-04:00", 121),
+      ];
+      expect(lookAhead(candles, 0, "-5")).toBe(10);
+      expect(lookAhead(candles, 1, "-5")).toBe(10);
+      expect(lookAhead(candles, 1, "5")).toBe(10);
+    });
+
+    it("finds it across a daylight-saving change, where the clock gap isn't 5 × 24 hours", () => {
+      const candles = [day("2024-03-07T15:59:00-05:00", 100), day("2024-03-12T15:59:00-04:00", 90)];
+      expect(lookAhead(candles, 0, "-5")).toBe(-10);
+    });
+
+    it("leaves it out when there's no candle on that date", () => {
+      const candles = [day("2024-06-28T15:59:00-04:00", 100), day("2024-07-02T15:59:00-04:00", 110)];
+      expect(lookAhead(candles, 0, "-5")).toBeUndefined();
+    });
+  });
+
   describe("SchwabMarketData.getCandles batching", () => {
     beforeEach(() => vi.clearAllMocks());
 

@@ -69,6 +69,17 @@ export default class RunRepository {
     );
   }
 
+  /** The active and paused simulations on a group, with their strategy's owner, oldest first. */
+  public static getCurrentRunsOnGroup(groupId: number): Promise<IUnfinishedRun[]> {
+    return DatabaseAPI.query<IUnfinishedRun>(
+      "select live_job.*, strategy.user_id as owner_id from live_job " +
+        "left join strategy on strategy.id = live_job.strategy_id " +
+        "where live_job.group_id = ? and live_job.job_type = 'simulation' " +
+        "and live_job.status in ('active', 'paused') order by live_job.id",
+      [groupId],
+    );
+  }
+
   /** Every user's active and paused runs that started before `before`, oldest first. */
   public static getUnfinishedRuns(before: number): Promise<IUnfinishedRun[]> {
     return DatabaseAPI.query<IUnfinishedRun>(

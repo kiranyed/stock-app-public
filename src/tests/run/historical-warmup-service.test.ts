@@ -20,7 +20,8 @@ const group = { id: 1, name: "g", symbols: [SYM] };
 const now = etTime("2025-07-15", "12:00");
 
 const days = weekdays("2025-05-01", 52).filter((d) => d <= "2025-07-15");
-const dayCandles = walkCandles(days.map((d) => etTime(d, "15:59")), 1, 100, { vol: 0.02 });
+// day candles are stamped at the session's last minute: 12:59 on July 3, 2025 (an early close)
+const dayCandles = walkCandles(days.map((d) => etTime(d, d === "2025-07-03" ? "12:59" : "15:59")), 1, 100, { vol: 0.02 });
 const halfHourByDay: Record<string, ICandle[]> = {};
 days.slice(-4).forEach((d, i) => (halfHourByDay[d] = walkCandles(sessionTimes(d, 30), 10 + i, 100, { vol: 0.01 })));
 const source: Partial<Record<PeriodType, ICandle[]>> = {

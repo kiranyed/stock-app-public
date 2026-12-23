@@ -13,6 +13,7 @@ import {
 import { CONSTANTS, PeriodType } from "../constants";
 import { Screener } from "./screener";
 import { FilterVariable } from "../../engine/filter-specs";
+import { sessionCloseAt } from "../market-calendar";
 
 interface IPosition {
   price: number;
@@ -37,7 +38,8 @@ export abstract class StrategyRun implements IStockScreenerJob {
   // config: IStrategyRun;
   protected started = false;
   private vars: IFilterData = {};
-  protected closeTime: number;
+  /** Minutes before the session's close at which intraday positions are closed (see closeTimeOn). */
+  private closeBefore: number;
   private allFlags: IFlagFilterGroupPair[] = [];
   /* TODO should we make this configurable? */
   protected buyingPower = 15000;
@@ -50,18 +52,27 @@ export abstract class StrategyRun implements IStockScreenerJob {
     const period = strategy.period;
     //all positions will be closed at this time
 
+    // the last bar of the session: hours start at :30, so the last one is half an hour
     if (period === PeriodType.HOUR) {
-      this.closeTime = 930;
+      this.closeBefore = 30;
     } else if (period === PeriodType.DAY) {
-      this.closeTime = 960;
+      this.closeBefore = 0;
     } else {
-      this.closeTime = CONSTANTS.END_TIME - period;
+      this.closeBefore = period;
     }
     for (const screener of strategy.screeners) {
       this.screeners.push(new Screener(screener, period));
     }
     this.allFlags = this.getAllFlags();
     this.positions = {};
+  }
+
+  /**
+   * The minute of the day (Eastern) from which intraday positions are closed: the last bar of the
+   * session, which ends at 16:00, or 13:00 on an early close (market-calendar.ts).
+   */
+  protected closeTimeOn(datetime: number): number {
+    return sessionCloseAt(datetime) - this.closeBefore;
   }
 
   getName() {
@@ -208,7 +219,7 @@ export abstract class StrategyRun implements IStockScreenerJob {
     const enterActions = new Array<IEnterAction>();
     const exitActions = new Array<IAction>();
     let availablePurchases = this.getAvailablePurchases();
-    if (ecm >= this.closeTime && this.getPeriod() < PeriodType.DAY) {
+    if (ecm >= this.closeTimeOn(datetime) && this.getPeriod() < PeriodType.DAY) {
       if (!this.isCleared()) {
         this.closePositions(stockData, datetime);
       }

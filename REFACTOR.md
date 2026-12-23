@@ -705,7 +705,7 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
   - **How it happened:** a run's symbols are fixed when it loads, and a restart reads the group again. A position in a symbol removed meanwhile never got another bar, so it never closed.
   - **Now:** at load, `StrategySimulation.closeOutsideGroup` finds such positions. That run alone keeps getting bars for those symbols, and each position closes at its next bar with the reason `symbol-removed`, which shows in the exit alert. The strategy never sees those symbols, so it can't enter them again.
   - A symbol that fails `isSymbol` can't be fetched, so its position is dropped with a log line, and its buying power is given back.
-  - An edit to a group while its runs are live still reaches them only at the next restart.
+  - ~~An edit to a group while its runs are live still reaches them only at the next restart.~~ Fixed December 23, 2026: see "Correctness, at any scale" below.
 - ~~**Edit and delete strategies over MCP.**~~ **Done (December 23, 2026),** see step 11.
 - **Alerts:**
   - An alert history page or API. Today an alert is sent and nothing lets you look back at it.
@@ -721,9 +721,27 @@ After this, Phase 2 is mostly adding `deps` and `update` to each `VarSpec` type.
   - **Cancel a back test when its client disconnects.** It keeps a worker busy until it finishes, so abandoned back tests hold up everyone else's.
   - **A per-run alert limit** (above), so one busy run can't flood the alert channels.
   - **`start_back_test` should refuse at once when the pool is full** (429 or 503). Today it returns a job id that only shows as `failed` on the first `get_back_test`.
-- **Correctness, at any scale:**
-  - **Early-close days:** on 1 pm closes, runs keep ticking until 4 pm on stale quotes.
-  - **Group edits reach live runs only at the next restart** (see "Close a position whose symbol was later removed" above).
+- ~~**Correctness, at any scale.**~~ **Done (December 23, 2026):**
+  - **Early-close days.** Runs used to tick until 16:00 on the 13:00 closes, on stale quotes. [src/shared/market-calendar.ts](src/shared/market-calendar.ts) now knows the NYSE's scheduled early closes (July 3 when it falls Monday to Thursday, the day after Thanksgiving, and December 24 when it falls Monday to Thursday), and everything that assumed 16:00 asks it:
+    - the live scheduler stops at 13:00
+    - `duePeriods`: intraday bars stop at 13:00, and the day's bar is read at 12:59
+    - daily candles are stamped 12:59 on those days
+    - `StrategyRun` closes intraday positions at the early session's last bar
+    - the back-test walk ends those days at 13:00, and a DAY-only walk visits their 12:59
+    - the analysis look-ahead (`collectData`) matches daily candles by trading date, not by exact time, so it finds a 12:59 candle. That also fixed look-aheads across a daylight-saving change, which were an hour off and found nothing.
+    - Results that changed, as intended: one daily back-test trade now enters at 12:59 on December 24, 2024 (same price), the analysis results' July 3 and December 24, 2024 rows are at 12:59, and two analysis rows across a DST change gained their look-ahead value. The characterization snapshot moved November 28 and December 24, 2025 to 12:59, which also confirms the calendar against real Schwab and Massive candles.
+    - Unscheduled full closures still come from the provider's market-open check. An unscheduled early close isn't known.
+  - **Group edits reach live runs right away.** Before, a run read its group's symbols when it loaded, so an edit reached it only at the next restart. Now a change to a group's symbols reloads its loaded runs the way a restart does (`RunService.reloadGroup`), in the background: each is taken out of memory without ending it, its queued position writes land, and it's loaded again with its open positions. Added symbols are warmed up; a position in a removed symbol closes at its next bar.
+    - A run still warming up finishes first, then reloads. Reloads of one group run in order. While a run reloads it misses the minutes its warm-up takes, and a pause or resume then gets "try again in a moment".
+    - If the reload fails (e.g. Schwab not signed in), the runs are left unloaded, as after a failed restart: they can be ended and started again.
+    - Emptying a group that has active or paused runs is refused (409). A rename or a reorder doesn't reload anything.
+  - **Independent review (December 23, 2026).** It checked the early-close rules against the NYSE's actual closes from 2015 to 2026 (all match), the back-test walk for every period and for early Fridays, mid-week early closes and DST weeks, the close-out bar for each period, and every remaining 16:00 assumption (all only upper bounds, or off the live and back-test paths). Fixed from it:
+    - The `TZ=UTC` characterization snapshots that `npm test` also runs.
+    - An end during a reload could leave the run ticking in memory: the runs are now marked as loading from before they're unloaded until they're loaded again, so the end is caught as it is during a warm-up.
+    - A pause or resume during a reload could be lost: all of the group's runs are now unloaded before any write is flushed, and they're loaded with their status read after the flushes.
+    - Runs on one group with different owners are reloaded per owner, as a restart does, so one owner's failure can't end another's runs.
+    - **Left:** a start that read the group before an edit, but whose row lands after the reload's read, keeps the old symbols until a restart. The window is a few milliseconds.
+  - Strategy edits still reach a running run only at the next restart, or when it's started again.
 - **Tests:** spawn the stdio MCP server and check that stdout carries only protocol messages; a client disconnecting during a slow tool; the 413 for an oversized `/mcp` body.
 - **TypeScript 7,** once `ts-loader` supports it (see step 8's dependency cleanup).
 - ~~**Switch the data provider from the app.**~~ **Done (December 22, 2026).** Decided: one provider at a time, the admin switches, and saved strategies are re-checked on a switch.

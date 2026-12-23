@@ -151,11 +151,12 @@ export class LiveMasterJob extends MasterJob {
     }
   }
 
-  end(id: number) {
+  /** Stops the run and drops its indicators. `reason` is what the run log says. */
+  end(id: number, reason = "ended") {
     for (let i = 0; i < this.jobs.length; i++) {
       const run = this.jobs[i];
       if (run.getId() === id) {
-        TradeLogger.logRun(id, "ended");
+        TradeLogger.logRun(id, reason);
         this.jobs.splice(i, 1);
         this.unregister([run]);
         return;
@@ -165,7 +166,7 @@ export class LiveMasterJob extends MasterJob {
     for (let i = 0; i < this.pausedJobs.length; i++) {
       const run = this.pausedJobs[i];
       if (run.getId() === id) {
-        TradeLogger.logRun(id, "ended");
+        TradeLogger.logRun(id, reason);
         this.pausedJobs.splice(i, 1);
         this.unregister([run]);
         return;

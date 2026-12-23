@@ -76,6 +76,54 @@ describe("BackTestService", () => {
   });
 
   describe("iterateThroughCandlesAndRun", () => {
+    /** The Eastern wall-clock times a job ran at, "MM-DD HH:MM". */
+    const walk = (minimumPeriod: number, from: string, to: string) => {
+      const times: number[] = [];
+      const job = { run: vi.fn((t: number) => times.push(t)) } as unknown as IJob;
+      (BackTestService as BackTestServiceWithIteration).iterateThroughCandlesAndRun(job, {
+        startTime: Date.parse(from),
+        endTime: Date.parse(to),
+        minimumPeriod,
+      });
+      const fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
+      return times.map((t) => {
+        const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+        return `${p.month}-${p.day} ${p.hour}:${p.minute}`;
+      });
+    };
+
+    it("ends an early-close day at 13:00, with its DAY minute at 12:59", () => {
+      // Friday November 28, 2025 closes at 13:00; Wednesday and Monday are full days
+      const ran = walk(30, "2025-11-26T14:00:00.000Z", "2025-12-01T21:30:00.000Z");
+      const friday = ran.filter((t) => t.startsWith("11-28"));
+      expect(friday[0]).toBe("11-28 09:30");
+      expect(friday.slice(-2)).toEqual(["11-28 12:30", "11-28 12:59"]);
+      expect(ran.filter((t) => t.startsWith("11-26")).slice(-2)).toEqual(["11-26 15:30", "11-26 15:59"]);
+      expect(ran.filter((t) => t.startsWith("12-01")).slice(-2)).toEqual(["12-01 15:30", "12-01 15:59"]);
+      expect(ran.filter((t) => t.startsWith("12-01"))[0]).toBe("12-01 09:30");
+    });
+
+    it("a DAY-only walk visits each day's last minute, including an early close's", () => {
+      const ran = walk(1440, "2025-11-24T14:00:00.000Z", "2025-12-02T22:00:00.000Z");
+      expect(ran).toEqual([
+        "11-24 15:59",
+        "11-25 15:59",
+        "11-26 15:59",
+        "11-27 15:59", // Thanksgiving: the walk doesn't know holidays, and there are no candles
+        "11-28 12:59",
+        "12-01 15:59",
+        "12-02 15:59",
+      ]);
+    });
+
+    it("a DAY-only walk goes back to 15:59 after an early close mid-week", () => {
+      // Wednesday December 24, 2025 closes at 13:00
+      const ran = walk(1440, "2025-12-22T14:00:00.000Z", "2025-12-26T22:00:00.000Z");
+      expect(ran).toEqual(["12-22 15:59", "12-23 15:59", "12-24 12:59", "12-25 15:59", "12-26 15:59"]);
+    });
+
     it("normalizes the start time to the minute before computing offsets", () => {
       const computeOffsetSpy = vi
         .spyOn(StockTradeUtil, "computeOffset")

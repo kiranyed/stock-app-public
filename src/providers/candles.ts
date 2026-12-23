@@ -4,6 +4,7 @@
  */
 import { CONSTANTS, PeriodType } from "../shared/constants";
 import { ICandle } from "../types/back-test-types";
+import { dayBarMinute } from "../shared/market-calendar";
 
 export const EASTERN = "America/New_York";
 
@@ -69,8 +70,8 @@ export const zonedTime = (
 };
 
 /**
- * Moves a daily candle to the time the engine trades daily bars: 15:59
- * Eastern on the candle's trading date. Providers stamp daily candles at
+ * Moves a daily candle to the time the engine trades daily bars: the session's
+ * last minute on the candle's trading date (15:59 Eastern, or 12:59 on an early close). Providers stamp daily candles at
  * midnight in their own time zone (`stampZone`). Schwab stamps the current
  * day's candle at midnight Eastern instead, so that's accepted too, and the
  * trading date is taken in whichever zone the stamp is midnight. Anything else
@@ -85,7 +86,8 @@ export const dailyCandleTime = (datetime: number, stampZone: string): number => 
       `Expected a daily candle stamped at midnight ${stampZone}, got ${new Date(datetime).toISOString()}`,
     );
   }
-  const tradeMinute = CONSTANTS.DAY_PERIOD_TRADE_TIME;
+  // the session's last minute: 15:59, or 12:59 on an early close
+  const tradeMinute = dayBarMinute(stamp.year, stamp.month, stamp.day);
   return zonedTime(
     { ...stamp, hour: Math.floor(tradeMinute / 60), minute: tradeMinute % 60 },
     EASTERN,

@@ -211,4 +211,17 @@ describe("duePeriods", () => {
     expect(duePeriods(at("16:00"), all)).toEqual([]);
     expect(duePeriods(at("09:29"), all)).toEqual([]);
   });
+
+  it("on an early close, intraday periods stop at 13:00 and DAY closes at 12:59", () => {
+    // December 24, 2026, a Thursday: the session ends at 13:00
+    const early = (hhmm: string) => new Date(`2026-12-24T${hhmm}:00-05:00`).getTime();
+    expect(duePeriods(early("12:30"), all)).toEqual([PeriodType.MINUTE, PeriodType.THIRTY_MINUTES]);
+    expect(duePeriods(early("12:59"), all)).toEqual([PeriodType.MINUTE, PeriodType.DAY]);
+    expect(duePeriods(early("13:00"), all)).toEqual([]);
+    expect(duePeriods(early("15:00"), all)).toEqual([]);
+    expect(duePeriods(early("15:59"), all)).toEqual([]);
+    // the next session is a full one again
+    const next = (hhmm: string) => new Date(`2026-12-28T${hhmm}:00-05:00`).getTime();
+    expect(duePeriods(next("15:59"), all)).toEqual([PeriodType.MINUTE, PeriodType.DAY]);
+  });
 });

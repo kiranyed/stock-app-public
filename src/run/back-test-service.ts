@@ -5,6 +5,7 @@ import { ITestConfig } from "../types/back-test-types";
 import { IBackTestScreenerJob, IJob } from "../types/data-processing-types";
 import { IStockGroup } from "../types/entity-types";
 import { requireValidSymbols, usableSymbols } from "../shared/symbols";
+import { dayBarMinuteAt, sessionCloseAt } from "../shared/market-calendar";
 
 enum DAY {
   SUNDAY,
@@ -40,7 +41,6 @@ export class BackTestService {
     const { startTime, endTime } = config;
     // Normalize startTime to zero out seconds and milliseconds
     const normalizedStartTime = startTime - (startTime % 60000);
-    const dayPeriodTradeTime = CONSTANTS.DAY_PERIOD_TRADE_TIME;
     const { MILLIS_IN_MINUTE } = CONSTANTS;
     let realStartTime =
       normalizedStartTime +
@@ -50,9 +50,9 @@ export class BackTestService {
       ? config.minimumPeriod
       : PeriodType.MINUTE;
     if (minimumPeriod === PeriodType.DAY) {
+      // the day's bar is read at the session's last minute: 15:59, or 12:59 on an early close
       realStartTime +=
-        MILLIS_IN_MINUTE *
-        (CONSTANTS.DAY_PERIOD_TRADE_TIME - CONSTANTS.BEGIN_TIME);
+        MILLIS_IN_MINUTE * (dayBarMinuteAt(realStartTime) - CONSTANTS.BEGIN_TIME);
       currentTime = realStartTime;
     }
     const incrementTime = minimumPeriod * MILLIS_IN_MINUTE;
@@ -66,20 +66,24 @@ export class BackTestService {
           StockTradeUtil.getMinutesInDay(new Date(currentTime)) +
           eastCoastOffset;
         const nextTimeInMins = minsInDay + minimumPeriod;
+        const dayBarMinute = dayBarMinuteAt(currentTime);
         job.run(currentTime, eastCoastOffset);
 
-        // if the nextTimeInMins is greater than or equal to 4:00, that means ths current time is the last time the job runs
-        // for the current day
-        if (
-          minsInDay < dayPeriodTradeTime &&
-          nextTimeInMins >= CONSTANTS.END_TIME
-        ) {
-          const timeUntilDayPeriodTradeTimeInMillis =
-            (dayPeriodTradeTime - minsInDay) * MILLIS_IN_MINUTE;
-          currentTime += timeUntilDayPeriodTradeTimeInMillis;
+        // if the next time is at or after the session's close (16:00, or 13:00 on an early
+        // close), this is the last bar of the day: run the day's last minute too, for DAY bars
+        if (minsInDay < dayBarMinute && nextTimeInMins >= sessionCloseAt(currentTime)) {
+          currentTime += (dayBarMinute - minsInDay) * MILLIS_IN_MINUTE;
           job.run(currentTime, eastCoastOffset);
         }
-        currentTime += incrementTime;
+        if (minimumPeriod === PeriodType.DAY) {
+          // to the next day's last minute, which an early close moves (offsets don't change
+          // within a week, so whole minutes are enough)
+          const nextDay = currentTime + CONSTANTS.MILLIS_IN_DAY;
+          currentTime +=
+            (CONSTANTS.MINS_IN_DAY - dayBarMinute + dayBarMinuteAt(nextDay)) * MILLIS_IN_MINUTE;
+        } else {
+          currentTime += incrementTime;
+        }
       }
 
       // if (incrementTime < PeriodType.DAY) {
@@ -106,9 +110,7 @@ export class BackTestService {
         currentDate = StockTradeUtil.getEastCoastDate(new Date(currentTime));
       }
       if (minimumPeriod === PeriodType.DAY) {
-        currentTime +=
-          MILLIS_IN_MINUTE *
-          (CONSTANTS.DAY_PERIOD_TRADE_TIME - CONSTANTS.BEGIN_TIME);
+        currentTime += MILLIS_IN_MINUTE * (dayBarMinuteAt(currentTime) - CONSTANTS.BEGIN_TIME);
       }
       if (
         currentDate.getHours() * CONSTANTS.MINS_IN_HOUR +
@@ -125,8 +127,8 @@ export class BackTestService {
     const todaysMinutes = StockTradeUtil.getMinutesInDay(currentDate);
     const retVal =
       (currentDate.getDay() + 1) % 7 > 1 &&
-      todaysMinutes + offset >= 570 &&
-      todaysMinutes + offset < 960;
+      todaysMinutes + offset >= CONSTANTS.BEGIN_TIME &&
+      todaysMinutes + offset < sessionCloseAt(currentTime);
     return retVal;
   }
 
@@ -135,7 +137,9 @@ export class BackTestService {
     const currentDate = StockTradeUtil.getEastCoastDate(new Date(currentTime));
     const curDay = currentDate.getDay();
     const mins = StockTradeUtil.getMinutesInDay(currentDate);
-    const { MINS_IN_DAY, BEGIN_TIME, END_TIME, MILLIS_IN_MINUTE } = CONSTANTS;
+    const { MINS_IN_DAY, BEGIN_TIME, MILLIS_IN_MINUTE } = CONSTANTS;
+    // 16:00, or 13:00 on an early close
+    const END_TIME = sessionCloseAt(currentTime);
     if (curDay === DAY.SUNDAY) {
       if (mins < BEGIN_TIME) {
         time = MINS_IN_DAY + (BEGIN_TIME - mins);

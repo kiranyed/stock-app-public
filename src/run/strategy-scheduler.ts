@@ -3,6 +3,7 @@ import { redactError } from "../shared/upstream-error";
 import { marketData } from "../providers/market-data";
 import { EASTERN, wallClock } from "../providers/candles";
 import { AlertOutbox } from "../notify/alert-outbox";
+import { sessionCloseMinute } from "../shared/market-calendar";
 
 /** What the scheduler runs once a minute: the live master job. */
 export interface ITickJob {
@@ -10,7 +11,7 @@ export interface ITickJob {
   run(time: number): Promise<void> | void;
 }
 
-const { MILLIS_IN_MINUTE, BEGIN_TIME, END_TIME } = CONSTANTS;
+const { MILLIS_IN_MINUTE, BEGIN_TIME } = CONSTANTS;
 
 /** Fire this long after each minute boundary, so the last trades of the minute are in the quotes. */
 export const TICK_DELAY_MS = 1000;
@@ -23,7 +24,7 @@ const minuteStart = (t: number) => t - (t % MILLIS_IN_MINUTE);
 
 /**
  * Runs the live master job at the start of every minute of the regular session (9:30–16:00
- * Eastern) on days the market is open.
+ * Eastern, or to 13:00 on an early close: see market-calendar.ts) on days the market is open.
  *
  * - One timer, set for the next minute boundary each time it fires, so ticks stay on the
  *   minute and don't drift. Daylight saving needs no handling: minutes are the same in every zone.
@@ -90,7 +91,9 @@ export class StrategyScheduler {
     const clock = wallClock(time, EASTERN);
     const minute = clock.hour * 60 + clock.minute;
     const weekday = new Date(Date.UTC(clock.year, clock.month - 1, clock.day)).getUTCDay();
-    if (weekday === 0 || weekday === 6 || minute < BEGIN_TIME || minute >= END_TIME) return;
+    // the session ends at 16:00, or 13:00 on an early close: no stale quotes after it
+    const close = sessionCloseMinute(clock.year, clock.month, clock.day);
+    if (weekday === 0 || weekday === 6 || minute < BEGIN_TIME || minute >= close) return;
 
     if (this.running) {
       if (this.waiting !== undefined) {

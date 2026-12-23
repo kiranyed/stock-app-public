@@ -29,6 +29,10 @@ const runner = {
   endStrategy: vi.fn(),
   getJobByRunId: vi.fn(),
   restoreJobs: vi.fn(),
+  whenLoaded: vi.fn(),
+  unload: vi.fn(),
+  markReloading: vi.fn(),
+  doneReloading: vi.fn(),
 };
 const group = { id: 3, name: "G", symbols: ["A"] };
 const job = (id: number) => ({ getConfigId: () => id, getName: () => `S${id}`, getPeriod: () => 1440 });
@@ -288,6 +292,182 @@ describe("RunService.positions", () => {
     runs.getOwnedRun.mockResolvedValue(fields ? run(fields) : undefined);
     await expect(RunService.positions(7, 5)).rejects.toBeInstanceOf(Error404);
     expect(PaperPositionRepository.forRuns).not.toHaveBeenCalled();
+  });
+});
+
+describe("RunService.reloadGroup", () => {
+  const row = (fields: object) =>
+    ({ id: 1, strategy_id: 4, group_id: 3, status: "active", job_type: "simulation", owner_id: 7, notify_on_entry: 0, ...fields }) as never;
+  const made: { id?: number; job: StrategySimulation }[] = [];
+  const loadedJobs = new Map<number, StrategySimulation>();
+
+  beforeEach(() => {
+    made.length = 0;
+    loadedJobs.clear();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    jobs.createStrategyRuns.mockImplementation(() => {
+      const job = new StrategySimulation({} as never);
+      const entry: (typeof made)[number] = { job };
+      made.push(entry);
+      (job.setId as Mock).mockImplementation((id: number) => (entry.id = id));
+      return [job] as never;
+    });
+    jobs.setUpStrategies.mockResolvedValue({ strategies: [{ id: 4 }, { id: 6 }], group } as never);
+    (PaperPositionRepository.forRuns as Mock).mockResolvedValue(new Map());
+    runner.whenLoaded.mockResolvedValue(undefined);
+    runner.getJobByRunId.mockImplementation((id: number) => loadedJobs.get(id));
+    runner.unload.mockImplementation((id: number) => loadedJobs.get(id));
+    runner.restoreJobs.mockResolvedValue(undefined);
+  });
+
+  const loaded = (...ids: number[]) => {
+    for (const id of ids) {
+      const job = new StrategySimulation({} as never);
+      (job.flushWrites as Mock).mockResolvedValue(undefined);
+      loadedJobs.set(id, job);
+    }
+  };
+
+  it("takes the group's loaded runs out, lets their writes land, and loads them again as a restart would", async () => {
+    const rows = [row({ id: 1 }), row({ id: 2, strategy_id: 6, status: "paused" })];
+    runs.getCurrentRunsOnGroup.mockResolvedValue(rows);
+    loaded(1, 2);
+    const order: string[] = [];
+    runner.unload.mockImplementation((id: number) => (order.push(`unload ${id}`), loadedJobs.get(id)));
+    for (const [id, job] of loadedJobs) (job.flushWrites as Mock).mockImplementation(async () => order.push(`flush ${id}`));
+    (PaperPositionRepository.forRuns as Mock).mockImplementation(async () => (order.push("read positions"), new Map()));
+
+    await RunService.reloadGroup(3);
+
+    expect(runs.getCurrentRunsOnGroup).toHaveBeenCalledWith(3);
+    expect(runner.whenLoaded).toHaveBeenCalledWith([1, 2]);
+    expect(order).toEqual(["unload 1", "unload 2", "flush 1", "flush 2", "read positions"]);
+    expect(runner.markReloading).toHaveBeenCalledWith([1, 2]);
+    expect(runner.doneReloading).toHaveBeenCalledWith([1, 2]);
+    expect(jobs.setUpStrategies).toHaveBeenCalledWith(7, [4, 6], 3);
+    expect(made.map((m) => m.id)).toEqual([1, 2]);
+    expect(runner.restoreJobs).toHaveBeenCalledWith(expect.any(Array), group, new Set([2]));
+    expect(runs.endRuns).not.toHaveBeenCalled();
+  });
+
+  it("leaves alone runs this server hasn't loaded, and does nothing when none are", async () => {
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1 }), row({ id: 2 })]);
+    loaded(2);
+    await RunService.reloadGroup(3);
+    expect(runner.unload).toHaveBeenCalledTimes(1);
+    expect(runner.unload).toHaveBeenCalledWith(2);
+    expect(jobs.setUpStrategies).toHaveBeenCalledWith(7, [4], 3);
+
+    vi.clearAllMocks();
+    runner.whenLoaded.mockResolvedValue(undefined);
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1 })]);
+    loadedJobs.clear();
+    await RunService.reloadGroup(3);
+    expect(runner.unload).not.toHaveBeenCalled();
+    expect(jobs.setUpStrategies).not.toHaveBeenCalled();
+  });
+
+  it("waits for a run still warming up, then reloads it", async () => {
+    let finish: () => void = () => undefined;
+    runner.whenLoaded.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1 })]);
+    const reload = RunService.reloadGroup(3);
+    await vi.waitFor(() => expect(runner.whenLoaded).toHaveBeenCalledWith([1]));
+    expect(runner.unload).not.toHaveBeenCalled();
+    loaded(1);
+    finish();
+    await reload;
+    expect(runner.unload).toHaveBeenCalledWith(1);
+    expect(runner.restoreJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't load again a run ended while its writes landed", async () => {
+    runs.getCurrentRunsOnGroup
+      .mockResolvedValueOnce([row({ id: 1 }), row({ id: 2 })])
+      .mockResolvedValueOnce([row({ id: 1 }), row({ id: 2 })])
+      .mockResolvedValueOnce([row({ id: 2 })]);
+    loaded(1, 2);
+    await RunService.reloadGroup(3);
+    expect(runner.unload).toHaveBeenCalledTimes(2);
+    expect(jobs.setUpStrategies).toHaveBeenCalledWith(7, [4], 3);
+    expect(made.map((m) => m.id)).toEqual([2]);
+  });
+
+  it("runs a second edit's reload after the first, and logs a failure without rejecting", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1 })]);
+    loaded(1);
+    let release: () => void = () => undefined;
+    runner.restoreJobs
+      .mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)))
+      .mockRejectedValueOnce(new Error("Schwab sign-in required"));
+
+    const first = RunService.reloadGroup(3);
+    const second = RunService.reloadGroup(3);
+    await vi.waitFor(() => expect(runner.restoreJobs).toHaveBeenCalledTimes(1));
+    // the second hasn't started: the first is still loading
+    expect(runner.unload).toHaveBeenCalledTimes(1);
+    release();
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    expect(runner.restoreJobs).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith("[group edit] could not reload runs 1 on group 3; left unloaded", expect.anything());
+    expect(runner.doneReloading).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks the runs as reloading before unloading them, so an end during the reload is caught", async () => {
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1 })]);
+    loaded(1);
+    const order: string[] = [];
+    runner.markReloading.mockImplementation(() => order.push("mark"));
+    runner.unload.mockImplementation((id: number) => (order.push("unload"), loadedJobs.get(id)));
+    runner.restoreJobs.mockImplementation(async () => order.push("load"));
+    runner.doneReloading.mockImplementation(() => order.push("done"));
+    await RunService.reloadGroup(3);
+    expect(order).toEqual(["mark", "unload", "load", "done"]);
+  });
+
+  it("loads each run with its status after the flushes, so a pause made meanwhile holds", async () => {
+    runs.getCurrentRunsOnGroup
+      .mockResolvedValueOnce([row({ id: 1 }), row({ id: 2 })])
+      .mockResolvedValueOnce([row({ id: 1 }), row({ id: 2 })])
+      .mockResolvedValueOnce([row({ id: 1, status: "paused" }), row({ id: 2 })]);
+    loaded(1, 2);
+    await RunService.reloadGroup(3);
+    expect(runner.restoreJobs).toHaveBeenCalledWith(expect.any(Array), group, new Set([1]));
+  });
+
+  it("reloads each owner's runs separately, so one owner's failure doesn't end another's runs", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 1, owner_id: 7 }), row({ id: 2, owner_id: 8, strategy_id: 6 })]);
+    loaded(1, 2);
+    jobs.setUpStrategies.mockImplementation(async (owner: number) => {
+      if (owner === 8) throw new Error("Schwab sign-in required");
+      return { strategies: [{ id: 4 }], group } as never;
+    });
+    await RunService.reloadGroup(3);
+    expect(jobs.setUpStrategies).toHaveBeenCalledWith(7, [4], 3);
+    expect(jobs.setUpStrategies).toHaveBeenCalledWith(8, [6], 3);
+    expect(runner.restoreJobs).toHaveBeenCalledTimes(1);
+    expect(made.map((m) => m.id)).toEqual([1]);
+    expect(runs.endRuns).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith("[group edit] could not reload runs 2 on group 3; left unloaded", expect.anything());
+  });
+
+  it("tells a pause during the reload to try again, rather than to end and restart the run", async () => {
+    runs.getCurrentRunsOnGroup.mockResolvedValue([row({ id: 5 })]);
+    loaded(5);
+    let release: () => void = () => undefined;
+    runner.restoreJobs.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    const reload = RunService.reloadGroup(3);
+    await vi.waitFor(() => expect(runner.restoreJobs).toHaveBeenCalled());
+
+    runs.getOwnedRun.mockResolvedValue(run({ status: "active", group_id: 3 }));
+    runner.getJobByRunId.mockReturnValue(undefined);
+    await expect(RunService.pause(7, 5)).rejects.toThrow("reloading after its group changed");
+    release();
+    await reload;
+    await expect(RunService.pause(7, 5)).rejects.toThrow("isn't loaded on this server");
   });
 });
 

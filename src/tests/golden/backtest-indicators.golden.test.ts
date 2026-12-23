@@ -37,6 +37,13 @@ const SYM = "AAA";
 const keyOf = (filter: object, period: PeriodType) =>
   primaryVariable({ operator: ">", compareVal: "0", ...filter } as IFilter, period).name;
 
+/**
+ * When a day's bar is read: 15:59 ET, or 12:59 on an early close. These fixtures run through
+ * July 3, 2025 (a Thursday, so a 13:00 close); written out here, not taken from market-calendar.ts.
+ */
+const EARLY_CLOSES = new Set(["2025-07-03"]);
+const dayBarTime = (day: string) => etTime(day, EARLY_CLOSES.has(day) ? "12:59" : "15:59");
+
 /** Left-pad a technicalindicators output so index i lines up with input i. */
 const align = <T>(out: T[], n: number): (T | undefined)[] => [
   ...new Array(n - out.length).fill(undefined),
@@ -48,8 +55,8 @@ const align = <T>(out: T[], n: number): (T | undefined)[] => [
 /* ================================================================== */
 describe("golden: DAY period backtest", () => {
   const days = weekdays("2025-06-02", 90);
-  // day candles are stamped 15:59 ET, as BackTestHelper.initCandleData does
-  const times = days.map((d) => etTime(d, "15:59"));
+  // day candles are stamped at the session's last minute, as BackTestHelper.initCandleData does
+  const times = days.map(dayBarTime);
   const candles = walkCandles(times, 7, 100, { vol: 0.03 });
   const closes = candles.map((c) => c.close);
 
@@ -161,7 +168,7 @@ describe("golden: DAY period backtest", () => {
 /* Bollinger bands, both of them, with and without another indicator on price */
 describe("golden: Bollinger Bands upper and lower", () => {
   const days = weekdays("2025-06-02", 40);
-  const times = days.map((d) => etTime(d, "15:59"));
+  const times = days.map(dayBarTime);
   const candles = walkCandles(times, 11, 50, { vol: 0.03 });
   const closes = candles.map((c) => c.close);
   const ref = align(BollingerBands.calculate({ period: 20, stdDev: 2, values: closes }), closes.length);

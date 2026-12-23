@@ -4,6 +4,8 @@ import StockGroupRepository from "../../shared/services/repos/stock-group-reposi
 import type { Mocked } from "vitest";
 
 vi.mock("../../shared/services/repos/stock-group-repository");
+vi.mock("../../shared/services/repos/run-repository");
+vi.mock("../../services/run-service", () => ({ RunService: { reloadGroup: vi.fn() } }));
 
 const repo = StockGroupRepository as Mocked<typeof StockGroupRepository>;
 
@@ -11,6 +13,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   repo.createGroup.mockResolvedValue(12);
   repo.updateGroup.mockResolvedValue(1);
+  repo.getOwnedGroup.mockResolvedValue([{ id: 3, name: "Mixed", symbols: "[]", user_id: 7 }] as never);
 });
 
 describe("GroupService symbol check", () => {

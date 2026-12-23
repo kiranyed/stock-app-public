@@ -2,20 +2,22 @@ import { CONSTANTS, PeriodType } from "../shared/constants";
 import { StockTradeUtil } from "../shared/utilities/stock-trade";
 import { IStockData, IStockDataBackTest } from "../types/data-processing-types";
 import { BarInput, sessionOf } from "./engine";
+import { dayBarMinuteAt, sessionCloseAt } from "../shared/market-calendar";
 
 /**
  * Periods whose bar closes at time `t`, from `periods`. Intraday periods close
- * every `period` minutes from the open; DAY closes at DAY_PERIOD_TRADE_TIME
- * (15:59 ET). Backtest and live both use this.
+ * every `period` minutes from the open until the session ends; DAY closes at
+ * the session's last minute (15:59 ET, or 12:59 on an early close: see
+ * market-calendar.ts). Backtest and live both use this.
  */
 export function duePeriods(t: number, periods: PeriodType[]): PeriodType[] {
   const minuteOfDay = StockTradeUtil.getMinutesInDayEastCoast(new Date(t));
   const sinceOpen = minuteOfDay - CONSTANTS.BEGIN_TIME;
-  const inSession =
-    sinceOpen >= 0 && sinceOpen < CONSTANTS.END_TIME - CONSTANTS.BEGIN_TIME;
+  const close = sessionCloseAt(t);
+  const inSession = sinceOpen >= 0 && minuteOfDay < close;
   return periods.filter((p) =>
     p >= PeriodType.DAY
-      ? minuteOfDay === CONSTANTS.DAY_PERIOD_TRADE_TIME
+      ? minuteOfDay === dayBarMinuteAt(t)
       : inSession && sinceOpen % p === 0,
   );
 }

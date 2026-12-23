@@ -100,6 +100,28 @@ describe("StrategyRun", () => {
       expect(strategyRun.isCleared()).toBe(false);
     });
 
+    it.each([
+      ["an early close (Dec 24, 2026)", "2026-12-24", "12:30", true],
+      ["an early close, one bar before", "2026-12-24", "12:00", false],
+      ["a full day, at the same time", "2026-12-23", "12:30", false],
+      ["a full day's last bar", "2026-12-23", "15:30", true],
+    ])("closes a 30-minute strategy's positions at the session's last bar: %s", (_, day, hhmm, closes) => {
+      const strategy: IStrategy = { ...mockStrategy, id: 5, name: "half-hour", period: 30 };
+      const run = new StrategySimulation(strategy);
+      const at = (time: string) => new Date(`${day}T${time}:00-05:00`).getTime();
+      const eligible = vi.spyOn(StockTradeUtil, "periodisEligible").mockReturnValue(true);
+      const enteredAt = at("10:00");
+      run.setVars({ percentchange3: { AAPL: 3.5 } });
+      run.run(enteredAt, [{ volume: 0, symbol: "AAPL", price: 1, tradePrice: 1, datetime: enteredAt }]);
+      expect(run.isCleared()).toBe(false);
+
+      const close = vi.spyOn(run, "closePositions");
+      const t = at(hhmm);
+      run.run(t, [{ volume: 0, symbol: "AAPL", price: 1.01, tradePrice: 1.01, datetime: t }]);
+      expect(close).toHaveBeenCalledTimes(closes ? 1 : 0);
+      eligible.mockRestore();
+    });
+
     it("should close positions and return early for 30-minute period when ecm >= closeTime", () => {
       const halfHourStrategy: IStrategy = {
         id: 4,

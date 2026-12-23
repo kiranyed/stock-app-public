@@ -1,9 +1,12 @@
 import Error400 from "../errors/error-400";
 import Error404 from "../errors/error-404";
+import Error409 from "../errors/error-409";
+import RunRepository from "../shared/services/repos/run-repository";
 import StockGroupRepository from "../shared/services/repos/stock-group-repository";
 import { SYMBOL_FORMAT, describeSymbols, invalidSymbols } from "../shared/symbols";
 import { IStockGroup, IStockGroupEntity } from "../types/entity-types";
 import { deleteUnlessReferenced, refuseIfHistory } from "./run-history";
+import { RunService } from "./run-service";
 
 /** What a caller sends to create or change a group. */
 export interface IGroupInput {
@@ -36,10 +39,22 @@ export class GroupService {
     return { id, name, symbols };
   }
 
+  /**
+   * Saves the group. When its symbols change, its live runs are reloaded with the new ones
+   * (RunService.reloadGroup) in the background, so the reply doesn't wait for their warm-up.
+   * Emptying a group that has active or paused runs is refused: they'd have nothing to run on.
+   */
   static async update(userId: number, id: number, input: IGroupInput): Promise<IStockGroup> {
     const { name, symbols } = validate(input);
+    const [before] = await StockGroupRepository.getOwnedGroup(id, userId);
+    if (!before) throw new Error404("group not found");
+    const changed = !sameSymbols(parseSymbols(before.symbols), symbols);
+    if (changed && !symbols.length && (await RunRepository.getCurrentRunsOnGroup(id)).length) {
+      throw new Error409("This group has active or paused runs, so it needs at least one symbol. End those runs first.");
+    }
     const matched = await StockGroupRepository.updateGroup(id, userId, name, symbols);
     if (!matched) throw new Error404("group not found");
+    if (changed) void RunService.reloadGroup(id);
     return { id, name, symbols };
   }
 
@@ -79,6 +94,12 @@ const validate = ({ name, symbols }: IGroupInput): { name: string; symbols: stri
     );
   }
   return { name, symbols: cleaned };
+};
+
+/** Whether two symbol lists hold the same symbols, in any order. Case counts: runs key positions by the symbol as stored. */
+const sameSymbols = (a: string[], b: string[]) => {
+  const norm = (list: string[]) => JSON.stringify([...new Set(list.map((x) => x.trim()))].sort());
+  return norm(a) === norm(b);
 };
 
 /** Older rows store symbols as a JSON string, a bare string, or JSON already parsed by the driver. */

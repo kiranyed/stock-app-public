@@ -20,6 +20,8 @@ export class LiveJobRunner {
   /** Run ids being warmed up, and those of them ended meanwhile (which must not be added). */
   private loading = new Set<number>();
   private endedWhileLoading = new Set<number>();
+  /** The load (start, restore or reload) in progress for each run id. */
+  private loads = new Map<number, Promise<unknown>>();
 
   public constructor() {}
 
@@ -98,10 +100,15 @@ export class LiveJobRunner {
     ids.forEach((id) => this.loading.add(id));
     let warmed;
     let ended = new Set<number>();
+    const warming = HistoricalWarmupService.warm(jobs, group);
+    ids.forEach((id) => this.loads.set(id, warming));
     try {
-      warmed = await HistoricalWarmupService.warm(jobs, group);
+      warmed = await warming;
     } finally {
-      ids.forEach((id) => this.loading.delete(id));
+      ids.forEach((id) => {
+        this.loading.delete(id);
+        if (this.loads.get(id) === warming) this.loads.delete(id);
+      });
       ended = new Set(ids.filter((id) => this.endedWhileLoading.delete(id)));
     }
     // everything below is synchronous, so it sees this.masterJob as it is now
@@ -129,6 +136,38 @@ export class LiveJobRunner {
   endStrategy(id: number) {
     if (this.loading.has(id)) this.endedWhileLoading.add(id);
     else this.masterJob.end(id);
+  }
+
+  /**
+   * Marks runs as loading from before they're unloaded until they're loaded again (see
+   * RunService.reloadGroup), so an end in between is caught like one during a warm-up and the
+   * reload doesn't bring the run back. Call `doneReloading` once the reload is over.
+   */
+  markReloading(ids: number[]) {
+    ids.forEach((id) => this.loading.add(id));
+  }
+
+  /** Clears `markReloading`'s marks, including ends caught for runs that weren't loaded again. */
+  doneReloading(ids: number[]) {
+    ids.forEach((id) => {
+      this.loading.delete(id);
+      this.endedWhileLoading.delete(id);
+    });
+  }
+
+  /** Waits for any of `ids` still warming up to finish loading (or fail). */
+  async whenLoaded(ids: number[]): Promise<void> {
+    await Promise.allSettled(ids.map((id) => this.loads.get(id)).filter(Boolean));
+  }
+
+  /**
+   * Takes a run out of memory without ending it: its row stays active or paused, so it can be
+   * loaded again (see RunService.reloadGroup). Returns the job, or undefined if it wasn't loaded.
+   */
+  unload(id: number): ILiveStockScreenerJob | undefined {
+    const job = this.getJobByRunId(id);
+    if (job) this.masterJob.end(id, "unloaded to reload its group");
+    return job;
   }
 
   getJobByRunId(id: number) {
